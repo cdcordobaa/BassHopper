@@ -39,6 +39,8 @@ export interface TimedNote {
   midi: number
   string: StringIndex
   fret: number
+  /** When the note stops ringing (same clock as `time`). Drawn as a tail on long notes. */
+  end?: number
 }
 
 const STRING_LETTERS: Record<string, StringIndex> = { E: 0, A: 1, D: 2, G: 3 }
@@ -114,6 +116,7 @@ export function timeChart(chart: Chart, startTime: number, bpm: number, countInB
   return chart.notes.map((n, idx) => ({
     idx,
     time: at(n.t),
+    end: at(n.t + n.dur),
     midi: positionToMidi(n.string, n.fret),
     string: n.string,
     fret: n.fret,
