@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { STRINGS, midiToName } from '../music/notes'
 import type { TimedNote } from '../game/chart'
 import type { Grade } from '../game/scorer'
@@ -25,8 +25,42 @@ const TAIL_MIN = 0.3
 const GAUGE = [6, 4.8, 3.6, 2.6]
 const GOLD = '#ffd166'
 
-/** Canvas note highway: 4 strings (E A D G) running toward you, gems carry the fret number. */
+const Highway3D = lazy(() => import('./Highway3D'))
+const VIEW_KEY = 'basshopper.highwayView'
+
+function savedView(): '2d' | '3d' {
+  try {
+    return localStorage.getItem(VIEW_KEY) === '3d' ? '3d' : '2d'
+  } catch {
+    return '2d'
+  }
+}
+
+/** The note highway, flat (canvas) or 3D (three.js), with a switch in the corner that is remembered. */
 export function Highway({ state }: { state: React.RefObject<HighwayState> }) {
+  const [view, setView] = useState(savedView)
+  const choose = useCallback((v: '2d' | '3d') => {
+    setView(v)
+    try {
+      localStorage.setItem(VIEW_KEY, v)
+    } catch {
+      // Private window: the choice just isn't remembered.
+    }
+  }, [])
+  const fallBack = useCallback(() => choose('2d'), [choose])
+  const flat = <Highway2D state={state} />
+  return (
+    <div className="highway-wrap">
+      {view === '3d' ? <Suspense fallback={flat}><Highway3D state={state} onFail={fallBack} /></Suspense> : flat}
+      <button className="view-toggle" onClick={() => choose(view === '3d' ? '2d' : '3d')} title="Switch between the flat and the 3D highway">
+        {view === '3d' ? '2D' : '3D'}
+      </button>
+    </div>
+  )
+}
+
+/** Canvas note highway: 4 strings (E A D G) running toward you, gems carry the fret number. */
+function Highway2D({ state }: { state: React.RefObject<HighwayState> }) {
   const canvas = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
