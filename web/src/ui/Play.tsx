@@ -166,7 +166,7 @@ export function Play({ level, onExit, onSetup, onLevel, next: nextOverride, exit
           <span className="g-perfect">{s.perfect} perfect</span> · <span className="g-good">{s.good} good</span> · <span className="g-miss">{s.miss} miss</span>
         </p>
         <p>{tendency}</p>
-        {s.stars < 2 && !level.solo && <p className="muted">Next level unlocked anyway. Come back for 2★+ when you feel ready — repetition is how it sticks.</p>}
+        {s.stars < 2 && !level.solo && <p className="muted">Come back for 2★+ when you feel ready — repetition is how it sticks.</p>}
         <section className="card">
           <h2>Play again with…</h2>
           <SettingsPanel s={settings} set={set} bpm={level.chart.bpm} solo={level.solo} />

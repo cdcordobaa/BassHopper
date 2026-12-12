@@ -1,6 +1,5 @@
 import { playerLevel, streak, useProgress } from '../game/progress'
-import { ALL_LEVELS } from '../game/path/worlds'
-import { isUnlocked } from './PathMap'
+import { nextUp as firstToLearn } from './PathMap'
 import { lastInput, reconnectLast, useEngine } from './hooks'
 
 export function Home({ go }: { go: (screen: 'path' | 'free' | 'setup' | 'arena' | 'solo' | 'jam', levelId?: string) => void }) {
@@ -9,7 +8,7 @@ export function Home({ go }: { go: (screen: 'path' | 'free' | 'setup' | 'arena' 
   const lvl = playerLevel(p.xp)
   const days = streak(p)
   const last = lastInput()
-  const nextUp = ALL_LEVELS.find((l) => isUnlocked(l.id, p) && (p.levels[l.id]?.stars ?? 0) < 2) ?? ALL_LEVELS[ALL_LEVELS.length - 1]
+  const nextUp = firstToLearn(p)
 
   return (
     <div className="screen home">

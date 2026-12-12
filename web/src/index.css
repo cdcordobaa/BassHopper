@@ -83,7 +83,6 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
 .level-node { display: flex; flex-direction: column; gap: 0.25rem; align-items: flex-start; padding: 0.8rem; border-radius: 12px; text-align: left; background: var(--panel2); border: 1px solid var(--line); }
 .level-node.cleared { border-color: #5b3fa0; }
 .level-node.boss { background: linear-gradient(135deg, #3d1530, #2a1748); border-color: var(--accent2); }
-.level-node.locked { opacity: 0.4; }
 .lv-id { font-size: 0.8rem; color: var(--muted); font-weight: 700; }
 .lv-title { font-weight: 700; }
 .lv-boss { font-size: 0.7rem; color: var(--accent2); font-weight: 900; letter-spacing: 0.1em; }
