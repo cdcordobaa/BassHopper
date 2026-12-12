@@ -136,14 +136,14 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
     const gemGeo = new RoundedBoxGeometry(0.92, 0.3, 0.56, 3, 0.1)
     const gemMats = STRINGS.map((s) => new THREE.MeshStandardMaterial({ color: s.color, emissive: s.color, emissiveIntensity: 0.55, roughness: 0.25, metalness: 0.1 }))
     const missMat = new THREE.MeshStandardMaterial({ color: '#555555', roughness: 0.6 })
-    const labelGeo = new THREE.PlaneGeometry(0.62, 0.42)
-    labelGeo.rotateX(-Math.PI / 2)
-    const labels = new Map<string, THREE.MeshBasicMaterial>()
-    const labelMat = (text: string, sub: string) => {
-      const key = text + '|' + sub
+    // Fret numbers are upright badges that always face you, drawn after the glow so they stay sharp.
+    const labelScene = new THREE.Scene()
+    const labels = new Map<string, THREE.SpriteMaterial>()
+    const labelMat = (text: string, sub: string, ring: string) => {
+      const key = [text, sub, ring].join('|')
       let m = labels.get(key)
       if (!m) {
-        m = new THREE.MeshBasicMaterial({ map: labelTexture(text, sub), transparent: true, toneMapped: false, depthWrite: false })
+        m = new THREE.SpriteMaterial({ map: labelTexture(text, sub, ring), toneMapped: false, depthTest: false, depthWrite: false })
         labels.set(key, m)
       }
       return m
@@ -345,18 +345,23 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
         if (held || z > 2.5) continue
         let gem = gems.get(n.idx)
         if (!gem) {
-          gem = freeGems.pop() ?? makeGem(gemGeo, labelGeo)
+          gem = freeGems.pop() ?? makeGem(gemGeo)
           scene.add(gem)
+          labelScene.add(gem.userData.label)
           gems.set(n.idx, gem)
-          const label = gem.children[1] as THREE.Mesh
-          label.material = labelMat(String(n.fret), s.showNames ? midiToName(n.midi, false) : '')
         }
+        const label = gem.userData.label as THREE.Sprite
+        label.material = labelMat(String(n.fret), s.showNames ? midiToName(n.midi, false) : '', grade === 'miss' ? '#555555' : STRINGS[n.string].color)
+        // Far badges grow a little so they stay readable before the note arrives.
+        label.scale.setScalar(0.62 * (1 + Math.max(0, -z / LEN) * 0.9))
+        label.position.set(laneX(n.string), 0.72, z)
         ;(gem.children[0] as THREE.Mesh).material = grade === 'miss' ? missMat : gemMats[n.string]
         gem.position.set(laneX(n.string), 0.3, z)
         seenGems.add(n.idx)
       }
       for (const [idx, gem] of gems) if (!seenGems.has(idx)) {
         scene.remove(gem)
+        labelScene.remove(gem.userData.label)
         gems.delete(idx)
         freeGems.push(gem)
       }
@@ -418,6 +423,10 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
       if (broke.current) broke.current.style.opacity = String(fx.broke)
 
       composer.render()
+      renderer.autoClear = false
+      renderer.clearDepth()
+      renderer.render(labelScene, camera)
+      renderer.autoClear = true
     }
     raf = requestAnimationFrame(draw)
 
@@ -430,7 +439,7 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
         const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : []
         mats.forEach((x) => x.dispose())
       })
-      ;[gemGeo, labelGeo, tailGeo, ...gemMats, ...tailMats, missMat].forEach((x) => x.dispose())
+      ;[gemGeo, tailGeo, ...gemMats, ...tailMats, missMat].forEach((x) => x.dispose())
       labels.forEach((m) => {
         m.map?.dispose()
         m.dispose()
@@ -450,12 +459,10 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
   )
 }
 
-function makeGem(gemGeo: THREE.BufferGeometry, labelGeo: THREE.BufferGeometry): THREE.Group {
+function makeGem(gemGeo: THREE.BufferGeometry): THREE.Group {
   const g = new THREE.Group()
   g.add(new THREE.Mesh(gemGeo))
-  const label = new THREE.Mesh(labelGeo)
-  label.position.y = 0.16
-  g.add(label)
+  g.userData.label = new THREE.Sprite()
   return g
 }
 
@@ -481,20 +488,26 @@ function woodTexture(): THREE.CanvasTexture {
   return t
 }
 
-/** The fret number (and optional note name) printed on top of a gem. */
-function labelTexture(text: string, sub: string): THREE.CanvasTexture {
+/** A fret-number badge: big black number on a white disc ringed in the string's colour. */
+function labelTexture(text: string, sub: string, ring: string): THREE.CanvasTexture {
   const c = document.createElement('canvas')
-  c.width = 128
-  c.height = 88
+  c.width = c.height = 128
   const g = c.getContext('2d')!
+  g.beginPath()
+  g.arc(64, 64, 56, 0, Math.PI * 2)
+  g.fillStyle = '#ffffff'
+  g.fill()
+  g.lineWidth = 10
+  g.strokeStyle = ring
+  g.stroke()
   g.fillStyle = '#0d0b14'
   g.textAlign = 'center'
   g.textBaseline = 'middle'
-  g.font = '900 64px system-ui'
-  g.fillText(text, sub ? 52 : 64, 46)
+  g.font = `900 ${text.length > 1 ? 58 : 70}px system-ui`
+  g.fillText(text, 64, sub ? 54 : 68)
   if (sub) {
-    g.font = '700 30px system-ui'
-    g.fillText(sub, 104, 62)
+    g.font = '800 26px system-ui'
+    g.fillText(sub, 64, 94)
   }
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
