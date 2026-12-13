@@ -58,9 +58,43 @@ export function lastInput(): LastInput | null {
   }
 }
 
-export async function reconnectLast(): Promise<boolean> {
+let reconnecting: Promise<boolean> | null = null
+
+/** Connects the last input used. Calls while one is in flight share it. */
+export function reconnectLast(): Promise<boolean> {
+  if (engine.source) return Promise.resolve(true)
+  if (reconnecting) return reconnecting
   const last = lastInput()
-  if (!last) return false
-  await engine.connect(createDeviceSource(last.kind, last.deviceId, last.label))
-  return engine.source !== null
+  if (!last) return Promise.resolve(false)
+  reconnecting = engine
+    .connect(createDeviceSource(last.kind, last.deviceId, last.label))
+    .then(() => engine.source !== null)
+    .finally(() => {
+      reconnecting = null
+    })
+  return reconnecting
+}
+
+/**
+ * On page load: reconnect the last input with no click, if the browser already lets this page
+ * use the mic (so a refresh doesn't mean setting up again). Never triggers a permission prompt.
+ */
+export async function autoReconnect(): Promise<void> {
+  if (engine.source || !lastInput()) return
+  try {
+    const p = await navigator.permissions.query({ name: 'microphone' as PermissionName })
+    if (p.state !== 'granted') return
+  } catch {
+    // No way to ask without prompting: leave it to the Connect button.
+    return
+  }
+  // Browsers may keep audio paused until the first click or key press; resume it then.
+  const wake = () => {
+    void engine.ctx?.resume()
+    window.removeEventListener('pointerdown', wake)
+    window.removeEventListener('keydown', wake)
+  }
+  window.addEventListener('pointerdown', wake)
+  window.addEventListener('keydown', wake)
+  await reconnectLast()
 }
