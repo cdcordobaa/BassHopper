@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { RiffArena } from './arena/RiffArena'
 import { JamRoom, RiffPlay, type RiffChart } from './jam'
 import { findLevel } from './game/path/worlds'
 import { FreePlay } from './ui/FreePlay'
 import { Home } from './ui/Home'
+import { autoReconnect } from './ui/hooks'
 import { SoloStage } from './solo/SoloStage'
 import { PathMap } from './ui/PathMap'
 import { Play } from './ui/Play'
@@ -22,6 +23,9 @@ type Screen =
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'home' })
+  useEffect(() => {
+    void autoReconnect()
+  }, [])
   const home = () => setScreen({ name: 'home' })
   const setup = () => setScreen({ name: 'setup' })
   const map = () => setScreen({ name: 'path' })
