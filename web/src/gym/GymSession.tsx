@@ -268,6 +268,13 @@ export function GymSession({ coach, settings, set, playedBefore, onBreak, onEnd 
             'Gym'
           )}
         </div>
+        {coach.stages.length > 1 && (
+          <div className="gym-meter" title="Reach the target tempo cleanly to unlock the next stage">
+            <b className="gym-stage-name">{coach.current.name}</b>
+            <span>stage {coach.stage + 1}/{coach.stages.length}</span>
+            <div className="gym-progress"><div style={{ width: `${coach.progress * 100}%` }} /></div>
+          </div>
+        )}
         <div className="gym-meter">
           <b>{lvl.bpm}</b>
           <span>BPM · {DENSITY_NAME[lvl.density]}</span>

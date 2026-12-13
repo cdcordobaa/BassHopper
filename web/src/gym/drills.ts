@@ -6,7 +6,7 @@ export interface Pos {
   fret: number
 }
 
-export type DrillId = 'spider' | 'swaps' | 'skips' | 'octaves' | 'penta' | 'major' | 'shift'
+export type DrillId = 'one' | 'two' | 'spider' | 'swaps' | 'skips' | 'octaves' | 'penta' | 'major' | 'shift'
 
 export interface Drill {
   id: DrillId
@@ -36,6 +36,36 @@ export const SWAPS: number[][] = [
 ]
 
 export const DRILLS: Drill[] = [
+  {
+    id: 'one',
+    name: 'One string',
+    trains: '1-2-3-4 and back, one string at a time',
+    minPos: 1,
+    maxPos: 9,
+    // Each appearance moves to the next string: E, A, D, G.
+    cycle: (p, v) => {
+      const s = (v % 4) as StringIndex
+      return up([p, p + 1, p + 2, p + 3, p + 3, p + 2, p + 1, p], s)
+    },
+  },
+  {
+    id: 'two',
+    name: 'Two strings',
+    trains: 'crossing to the next string without losing the shape',
+    minPos: 1,
+    maxPos: 9,
+    // E and A, then D and G: up on the low string, up on the high, back down.
+    cycle: (p, v) => {
+      const lo = (v % 2 === 0 ? 0 : 2) as StringIndex
+      const hi = (lo + 1) as StringIndex
+      return [
+        ...up([p, p + 1, p + 2, p + 3], lo),
+        ...up([p, p + 1, p + 2, p + 3], hi),
+        ...up([p + 3, p + 2, p + 1, p], hi),
+        ...up([p + 3, p + 2, p + 1, p], lo),
+      ]
+    },
+  },
   {
     id: 'spider',
     name: 'Spider',
@@ -144,10 +174,12 @@ export const DRILLS: Drill[] = [
 export const findDrill = (id: DrillId): Drill => DRILLS.find((d) => d.id === id) ?? DRILLS[0]
 
 /** Spreads appearances of a drill around the neck (low, high, middle…) inside its range. */
-export function positionFor(drill: Drill, appearance: number): number {
+export function positionFor(drill: Drill, appearance: number, range?: readonly [number, number]): number {
+  const lo = Math.max(drill.minPos, range?.[0] ?? drill.minPos)
+  const hi = Math.max(lo, Math.min(drill.maxPos, range?.[1] ?? drill.maxPos))
   const spots = [0, 0.75, 0.35, 1, 0.15, 0.55]
   const f = spots[appearance % spots.length]
-  return Math.round(drill.minPos + f * (drill.maxPos - drill.minPos))
+  return Math.round(lo + f * (hi - lo))
 }
 
 /**

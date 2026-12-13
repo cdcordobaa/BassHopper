@@ -48,14 +48,47 @@ export interface GymLevel {
   density: Density
 }
 
+/**
+ * One rung of the ladder: which movements, how busy, how fast. You climb the tempo from `bpm[0]`;
+ * a clean phrase at `bpm[1]` or faster graduates you to the next stage.
+ */
+export interface Stage {
+  name: string
+  /** What this stage adds, for the ladder screen and the unlock message. */
+  adds: string
+  drills: DrillId[]
+  density: Density
+  bpm: readonly [number, number]
+  /** Neck positions (base fret) drills may use. */
+  frets: readonly [number, number]
+  variant: boolean
+  burst: boolean
+}
+
+/** Easy to hard. Each stage adds one new thing. */
+export const STAGES: Stage[] = [
+  { name: 'First steps', adds: '1-2-3-4 on one string, quarter notes', drills: ['one'], density: 1, bpm: [60, 80], frets: [5, 5], variant: false, burst: false },
+  { name: 'Two strings', adds: 'crossing to the next string', drills: ['one', 'two'], density: 1, bpm: [60, 85], frets: [5, 5], variant: false, burst: false },
+  { name: 'Spider', adds: 'all four strings', drills: ['two', 'spider'], density: 1, bpm: [65, 95], frets: [5, 5], variant: false, burst: false },
+  { name: 'Eighth notes', adds: 'two notes per beat', drills: ['one', 'two', 'spider'], density: 2, bpm: [55, 75], frets: [5, 5], variant: false, burst: false },
+  { name: 'Around the neck', adds: 'new positions, low and high', drills: ['two', 'spider'], density: 2, bpm: [55, 78], frets: [3, 7], variant: false, burst: false },
+  { name: 'Rhythm swaps', adds: 'long-short and short-long bars', drills: ['spider', 'two'], density: 2, bpm: [58, 80], frets: [3, 7], variant: true, burst: false },
+  { name: 'Finger swaps', adds: 'mixed finger orders (fingers 3 and 4)', drills: ['spider', 'swaps'], density: 2, bpm: [58, 80], frets: [3, 8], variant: true, burst: false },
+  { name: 'Speed bursts', adds: 'a quick beat, then relax', drills: ['spider', 'swaps'], density: 2, bpm: [60, 84], frets: [2, 8], variant: true, burst: true },
+  { name: 'Skips & octaves', adds: 'jumping over a string', drills: ['swaps', 'skips', 'octaves'], density: 2, bpm: [60, 85], frets: [2, 8], variant: true, burst: true },
+  { name: 'Scales', adds: 'pentatonic and major shapes', drills: ['penta', 'major', 'skips', 'octaves'], density: 2, bpm: [62, 90], frets: [2, 9], variant: true, burst: true },
+  { name: 'Shifts', adds: 'moving the whole hand', drills: ['shift', 'spider', 'swaps', 'penta'], density: 2, bpm: [62, 92], frets: [1, 9], variant: true, burst: true },
+  { name: 'Triplets', adds: 'three notes per beat', drills: ['spider', 'swaps', 'skips', 'penta', 'major', 'shift'], density: 3, bpm: [55, 80], frets: [1, 9], variant: false, burst: true },
+  { name: '16ths', adds: 'four notes per beat', drills: ['spider', 'swaps', 'skips', 'octaves', 'penta', 'major', 'shift'], density: 4, bpm: [50, 75], frets: [1, 9], variant: true, burst: true },
+  { name: 'Endless', adds: 'everything, as fast as you can stay clean', drills: ['spider', 'swaps', 'skips', 'octaves', 'penta', 'major', 'shift'], density: 4, bpm: [60, Infinity], frets: [1, 9], variant: true, burst: true },
+]
+
 export const BEATS = 4
 const PHRASE_BARS = 4
 /** A rest bar after this many phrases. */
 const REST_EVERY = 2
-export const MIN_BPM = 50
+export const MIN_BPM = 45
 export const MAX_BPM = 160
-/** At this tempo the rhythm gets busier (and the tempo drops back). */
-const PROMOTE_AT: Record<Density, number> = { 1: 110, 2: 104, 3: 96, 4: Infinity }
 
 export const CUES = [
   'Fingers close to the strings: lift just enough to clear them',
@@ -73,13 +106,6 @@ export const REST_CUES = [
   'Rest bar: wiggle your fingers loose',
 ]
 
-export interface CoachOptions {
-  drills: DrillId[]
-  start: GymLevel
-  /** Timing spread (ms) a phrase must stay under to count as clean. */
-  cleanSpreadMs?: number
-}
-
 /** Standard deviation of the hit timings, in ms (null with too few hits to say). */
 export function spreadMs(offsets: number[]): number | null {
   if (offsets.length < 4) return null
@@ -90,25 +116,48 @@ export function spreadMs(offsets: number[]): number | null {
 
 export const notesPerSec = (l: GymLevel) => (l.bpm * l.density) / 60
 
+/** A free-choice "stage": your own drill mix with everything on, no graduation. */
+export function freeStage(drills: DrillId[], density: Density = 2): Stage {
+  return { name: 'Free mix', adds: 'your own drills', drills, density, bpm: [60, Infinity], frets: [1, 9], variant: true, burst: true }
+}
+
+export interface CoachOptions {
+  /** The ladder to climb (defaults to STAGES). A one-stage list = free mode. */
+  stages?: Stage[]
+  stage?: number
+  /** Starting tempo; defaults to the stage's starting tempo. */
+  bpm?: number
+  /** Timing spread (ms) a phrase must stay under to count as clean. */
+  cleanSpreadMs?: number
+}
+
+const finite = (n: number) => (Number.isFinite(n) ? n : MAX_BPM)
+
 /**
  * Plans an endless workout one bar at a time and adapts to how you play.
- * Phrases of 4 bars (play, play, variant, burst) rotate through the chosen drills, each time at a
- * new spot on the neck; a rest bar comes every 2 phrases. Tempo climbs after clean phrases and
- * drops after sloppy ones; past a threshold the rhythm gets busier and the tempo resets lower.
+ * You climb a ladder of stages, each adding one new movement or rhythm. Within a stage the tempo
+ * climbs after clean phrases (a little after nearly clean ones) and drops after sloppy ones;
+ * a clean phrase at the stage's target tempo unlocks the next stage. Struggling well below a
+ * stage's starting tempo steps back down a stage.
+ * Phrases of 4 bars rotate through the stage's drills at new spots on the neck; a rest bar comes
+ * every 2 phrases.
  */
 export class Coach {
   level: GymLevel
+  stage: number
+  readonly stages: Stage[]
   /** Fastest clean level so far this session. */
   peak: GymLevel | null = null
+  /** Highest stage reached this session. */
+  topStage: number
   cleanPhrases = 0
   lastHitRate: number | null = null
   lastSpread: number | null = null
   /** Short message about the latest change ("Faster: 72 BPM"). */
   news: string | null = null
-
-  private readonly drills: DrillId[]
   /** Timing spread (ms) a phrase must stay under to count as clean; adjustable (Rookie timing). */
   cleanSpread: number
+
   private bar = 0
   private phrase = -1
   private stream: DrillStream | null = null
@@ -119,16 +168,30 @@ export class Coach {
   /** Bars into the current phrase cycle (phrase bars plus the rest bar). */
   private slot = 0
 
-  constructor(opts: CoachOptions) {
-    this.drills = opts.drills.length ? opts.drills : ['spider']
-    this.level = { ...opts.start }
+  constructor(opts: CoachOptions = {}) {
+    this.stages = opts.stages?.length ? opts.stages : STAGES
+    this.stage = Math.max(0, Math.min(this.stages.length - 1, opts.stage ?? 0))
+    this.topStage = this.stage
+    const st = this.current
+    this.level = { density: st.density, bpm: clampBpm(opts.bpm ?? st.bpm[0]) }
     this.cleanSpread = opts.cleanSpreadMs ?? 40
-    this.drill = this.drills[0]
+    this.drill = st.drills[0]
+  }
+
+  get current(): Stage {
+    return this.stages[this.stage]
+  }
+
+  /** 0..1: how close the tempo is to unlocking the next stage. */
+  get progress(): number {
+    const [a, b] = this.current.bpm
+    if (!Number.isFinite(b)) return 1
+    return Math.max(0, Math.min(1, (this.level.bpm - a) / (b - a)))
   }
 
   /** After a break: pick up a few BPM slower. */
   warmBackIn() {
-    this.level.bpm = clampBpm(this.level.bpm - 4)
+    this.level.bpm = clampBpm(Math.max(this.current.bpm[0] - 5, this.level.bpm - 4))
   }
 
   /** The next bar to play. */
@@ -140,7 +203,10 @@ export class Coach {
     if (inCycle === cycle - 1) return this.plan(index, 'rest')
     const inPhrase = inCycle % PHRASE_BARS
     if (inPhrase === 0) this.startPhrase()
-    const kind: BarKind = inPhrase === 3 ? 'burst' : inPhrase === 2 && this.level.density % 2 === 0 ? 'variant' : 'play'
+    const st = this.current
+    let kind: BarKind = 'play'
+    if (inPhrase === 3 && st.burst) kind = 'burst'
+    else if (inPhrase === 2 && st.variant && this.level.density % 2 === 0) kind = 'variant'
     return this.plan(index, kind)
   }
 
@@ -155,14 +221,21 @@ export class Coach {
   private startPhrase() {
     this.phrase++
     this.adapt()
-    this.drill = this.drills[this.phrase % this.drills.length]
+    const st = this.current
+    this.drill = st.drills[this.phrase % st.drills.length]
     const n = this.appearances.get(this.drill) ?? 0
     this.appearances.set(this.drill, n + 1)
     const d = findDrill(this.drill)
-    this.stream = new DrillStream(d, positionFor(d, n), n)
+    this.stream = new DrillStream(d, positionFor(d, n, st.frets), n)
   }
 
-  /** Looks at the bars judged since the last decision and moves the tempo. */
+  private setStage(i: number, bpm: number) {
+    this.stage = i
+    this.topStage = Math.max(this.topStage, i)
+    this.level = { density: this.current.density, bpm: clampBpm(bpm) }
+  }
+
+  /** Looks at the bars judged since the last decision and moves the tempo (and stage). */
   private adapt() {
     const steady = this.pending.filter((b) => b.kind !== 'burst')
     const bursts = this.pending.filter((b) => b.kind === 'burst')
@@ -176,7 +249,9 @@ export class Coach {
     this.lastHitRate = rate
     this.lastSpread = spread
     const l = this.level
-    const clean = rate >= 0.9 && (spread === null || spread <= this.cleanSpread)
+    const st = this.current
+    const even = spread === null || spread <= this.cleanSpread
+    const clean = rate >= 0.9 && even
 
     if (clean) {
       this.cleanPhrases++
@@ -185,25 +260,31 @@ export class Coach {
         this.news = 'Clean! Nail the bursts to speed up'
         return
       }
-      const step = l.bpm >= 110 ? 2 : 3
-      l.bpm = Math.min(MAX_BPM, l.bpm + step)
-      if (l.bpm >= PROMOTE_AT[l.density] && l.density < 4) {
-        const d = l.density
-        l.density = (d + 1) as Density
-        l.bpm = clampBpm(Math.round(((l.bpm * d) / (d + 1)) * 1.1))
-        this.news = `GymLevel up: ${DENSITY_NAME[l.density]} at ${l.bpm} BPM`
-      } else this.news = `Faster: ${l.bpm} BPM`
-    } else if (rate < 0.7) {
+      if (l.bpm >= st.bpm[1] && this.stage < this.stages.length - 1) {
+        this.setStage(this.stage + 1, this.stages[this.stage + 1].bpm[0])
+        this.cleanPhrases = 0
+        this.news = `Unlocked: ${this.current.name}, ${this.current.adds}`
+        return
+      }
+      l.bpm = clampBpm(Math.min(l.bpm + (l.bpm >= 110 ? 2 : 3), finite(st.bpm[1])))
+      this.news = `Faster: ${l.bpm} BPM`
+    } else if (rate >= 0.8 && even) {
+      // Nearly clean: creep up so steady progress still shows.
+      l.bpm = clampBpm(Math.min(l.bpm + 1, finite(st.bpm[1])))
+      this.news = `Nearly clean: ${l.bpm} BPM`
+    } else if (rate < 0.65) {
       this.cleanPhrases = 0
-      l.bpm = clampBpm(l.bpm - 5)
-      if (l.bpm < 56 && l.density > 1) {
-        const d = l.density
-        l.density = (d - 1) as Density
-        l.bpm = clampBpm(Math.round(((l.bpm * d) / (d - 1)) * 0.9))
-        this.news = `Easing off: ${DENSITY_NAME[l.density]} at ${l.bpm} BPM`
-      } else this.news = `Easing off: ${l.bpm} BPM`
+      const floor = st.bpm[0] - 8
+      if (l.bpm - 5 < floor && this.stage > 0) {
+        const prev = this.stages[this.stage - 1]
+        this.setStage(this.stage - 1, Number.isFinite(prev.bpm[1]) ? prev.bpm[1] - 8 : prev.bpm[0])
+        this.news = `Back to ${this.current.name} for a bit`
+      } else {
+        l.bpm = clampBpm(Math.max(floor, l.bpm - 5))
+        this.news = `Easing off: ${l.bpm} BPM`
+      }
     } else {
-      this.news = spread !== null && spread > this.cleanSpread ? 'Even out the timing to speed up' : 'Holding the tempo'
+      this.news = !even ? 'Even out the timing to speed up' : 'Holding the tempo'
     }
   }
 
@@ -242,4 +323,4 @@ export class Coach {
   }
 }
 
-const clampBpm = (b: number) => Math.max(MIN_BPM, Math.min(MAX_BPM, b))
+const clampBpm = (b: number) => Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(b)))

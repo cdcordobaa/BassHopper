@@ -1,5 +1,5 @@
 import type { Backing, DrumStyle } from '../audio/band'
-import { MAX_BPM, MIN_BPM, notesPerSec, type GymLevel } from './coach'
+import { STAGES, notesPerSec, type GymLevel } from './coach'
 import { DRILLS, type DrillId } from './drills'
 
 const KEY = 'basshopper.gym'
@@ -11,6 +11,9 @@ export interface GymDay {
 }
 
 export interface GymSettings {
+  /** 'ladder': climb the stages (recommended). 'free': your own drill mix, everything on. */
+  mode: 'ladder' | 'free'
+  /** Drills for free mode. */
   drills: DrillId[]
   backing: Extract<Backing, 'click' | 'drums'>
   style: DrumStyle
@@ -21,16 +24,24 @@ export interface GymSettings {
 
 export interface GymRecords {
   settings: GymSettings
-  /** Where the last workout peaked: the next one starts a little under it. */
+  /** Where the last free-mode workout peaked: the next one starts a little under it. */
   last: GymLevel | null
+  /** The ladder stage you're on, and the tempo you'd reached in it. */
+  stage: number
+  stageBpm: number | null
+  /** Highest stage ever reached. */
+  topStage: number
   best: GymLevel | null
   bestCombo: number
   days: Record<string, GymDay>
 }
 
 const DEFAULTS: GymRecords = {
-  settings: { drills: DRILLS.map((d) => d.id), backing: 'drums', style: 'rock', rookie: true, breakEvery: 12 },
+  settings: { mode: 'ladder', drills: DRILLS.map((d) => d.id), backing: 'drums', style: 'rock', rookie: true, breakEvery: 12 },
   last: null,
+  stage: 0,
+  stageBpm: null,
+  topStage: 0,
   best: null,
   bestCombo: 0,
   days: {},
@@ -68,26 +79,36 @@ export const today = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 /**
- * Start a touch under the last peak: skill settles between sessions, and the first minutes
- * double as a warm-up. First time ever: eighths at 60.
+ * Where the next ladder workout starts: your stage, a touch under the tempo you'd reached
+ * (skill settles between sessions, and the first minutes double as a warm-up).
  */
-export function startLevel(r: GymRecords): GymLevel {
-  if (!r.last) return { density: 2, bpm: 60 }
-  return { density: r.last.density, bpm: Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(r.last.bpm * 0.9))) }
+export function startPoint(r: GymRecords): { stage: number; bpm: number } {
+  const stage = Math.max(0, Math.min(STAGES.length - 1, r.stage))
+  const from = STAGES[stage].bpm[0]
+  return { stage, bpm: r.stageBpm === null ? from : Math.max(from, Math.round(r.stageBpm * 0.92)) }
+}
+
+/** Free mode starts a little under the last free-mode peak; first time, 60 BPM. */
+export function freeStartBpm(r: GymRecords): number {
+  return r.last ? Math.max(50, Math.round(r.last.bpm * 0.9)) : 60
 }
 
 /** Folds one stretch of playing into the records. Pure: returns the new records. */
 export function recordStretch(
   r: GymRecords,
-  s: { seconds: number; peak: GymLevel | null; maxCombo: number },
+  s: { seconds: number; peak: GymLevel | null; maxCombo: number; ladder?: { stage: number; bpm: number; top: number } },
   date = today(),
 ): GymRecords {
+  const ladder = s.ladder
+    ? { stage: s.ladder.stage, stageBpm: s.ladder.bpm, topStage: Math.max(r.topStage, s.ladder.top) }
+    : {}
   const day = r.days[date] ?? { seconds: 0, peakRate: 0 }
   const peakRate = s.peak ? Math.max(day.peakRate, notesPerSec(s.peak)) : day.peakRate
   const best = s.peak && (!r.best || notesPerSec(s.peak) > notesPerSec(r.best)) ? s.peak : r.best
   return {
     ...r,
-    last: s.peak ?? r.last,
+    last: s.ladder ? r.last : (s.peak ?? r.last),
+    ...ladder,
     best,
     bestCombo: Math.max(r.bestCombo, s.maxCombo),
     days: { ...r.days, [date]: { seconds: day.seconds + s.seconds, peakRate } },
