@@ -1,5 +1,6 @@
 import type { InputProfile, InputSource } from './InputSource'
 import { NoteTracker, type NoteEvent, type PitchFrame } from './NoteTracker'
+import { kitFor, loadKit, playKit } from './kit'
 import { detectPitch, rms } from './pitch'
 import { loadProfile, saveProfile } from './profiles'
 
@@ -39,6 +40,7 @@ export class AudioEngine {
     if (!this.ctx) {
       this.ctx = new AudioContext({ latencyHint: 'interactive' })
       await this.ctx.audioWorklet.addModule('/capture-worklet.js')
+      loadKit(this.ctx).catch(() => {})
     }
     if (this.ctx.state === 'suspended') await this.ctx.resume()
     return this.ctx
@@ -115,10 +117,12 @@ export class AudioEngine {
     return this.ctx ? (this.ctx.outputLatency || this.ctx.baseLatency || 0) : 0
   }
 
-  /** Schedules a metronome click on the audio clock. Returns the node so callers can cancel. */
-  click(time: number, accent: boolean, dest?: AudioNode): OscillatorNode | null {
+  /** Schedules a metronome click (a woodblock) on the audio clock. Returns the node so callers can cancel. */
+  click(time: number, accent: boolean, dest?: AudioNode): AudioScheduledSourceNode | null {
     const ctx = this.ctx
     if (!ctx) return null
+    const kit = kitFor(ctx)
+    if (kit) return playKit(ctx, kit, accent ? 'blockHi' : 'block', time, dest ?? ctx.destination, accent ? 1 : 0.75)
     const osc = ctx.createOscillator()
     const env = ctx.createGain()
     osc.frequency.value = accent ? 1760 : 1320

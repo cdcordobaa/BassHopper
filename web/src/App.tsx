@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { RiffArena } from './arena/RiffArena'
 import { JamRoom, RiffPlay, type RiffChart } from './jam'
 import { findLevel } from './game/path/worlds'
+import { Gym } from './gym/Gym'
 import { FreePlay } from './ui/FreePlay'
 import { Home } from './ui/Home'
 import { SoloStage } from './solo/SoloStage'
@@ -17,6 +18,7 @@ type Screen =
   | { name: 'arena' }
   | { name: 'solo' }
   | { name: 'jam' }
+  | { name: 'gym' }
   | { name: 'riff'; chart: RiffChart }
   | { name: 'level'; id: string }
 
@@ -38,6 +40,8 @@ export default function App() {
       return <RiffArena onBack={home} onSetup={setup} />
     case 'solo':
       return <SoloStage onBack={home} onSetup={setup} />
+    case 'gym':
+      return <Gym onBack={home} onSetup={setup} />
     case 'jam':
       return <JamRoom onBack={home} onSetup={setup} onPlayRiff={(chart) => setScreen({ name: 'riff', chart })} />
     case 'riff':

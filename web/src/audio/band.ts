@@ -1,3 +1,5 @@
+import { kitFor, playKit } from './kit'
+
 // Synthesized backing band (drums + chord stabs), scheduled on the audio clock.
 // Kept free of the bass register so the pitch detector isn't fooled: chords sit above C5.
 
@@ -90,6 +92,17 @@ function hat(ctx: BaseAudioContext, time: number, dest: AudioNode, vel: number, 
 export function playDrumStep(ctx: BaseAudioContext, style: DrumStyle, step: number, time: number, dest: AudioNode) {
   const p = PATTERNS[style]
   const accent = step % 4 === 0 ? 1 : 0.75
+  const kit = kitFor(ctx)
+  if (kit) {
+    // Hats: accents on the beat, softer off-beats, a little extra on the "and".
+    const hatVel = step % 4 === 0 ? 0.95 : step % 2 === 0 ? 0.7 : 0.5
+    if (p.k[step] === 'x') playKit(ctx, kit, 'kick', time, dest, step % 8 === 0 ? 1 : 0.88)
+    if (p.s[step] === 'x') playKit(ctx, kit, 'snare', time, dest, step % 4 === 0 ? 1 : 0.5)
+    if (p.o[step] === 'x') playKit(ctx, kit, 'openHat', time, dest, hatVel)
+    else if (p.h[step] === 'x') playKit(ctx, kit, 'hat', time, dest, hatVel)
+    return
+  }
+  // Fallback for the first moment before the kit has rendered.
   if (p.k[step] === 'x') kick(ctx, time, dest, 1)
   if (p.s[step] === 'x') snare(ctx, time, dest, step % 4 === 0 ? 1 : 0.55)
   if (p.o[step] === 'x') hat(ctx, time, dest, accent, true)

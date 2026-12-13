@@ -97,7 +97,7 @@ export function ArenaSession({ song, chart, difficulty, speed, loop, mix, onOffs
     let started = false
     let finished = false
     let restartOnResume = false
-    let clicks: OscillatorNode[] = []
+    let clicks: AudioScheduledSourceNode[] = []
     let taps: number[] = []
     let tapHint: number | null = null
 

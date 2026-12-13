@@ -46,6 +46,10 @@ export class HighwayFx {
 
   /** Compares grades with last frame and returns the notes judged since. */
   sync(notes: TimedNote[], grades: (Grade | null)[], clock: number): FxEvent[] {
+    if (grades === this.seenFor && grades.length > this.seen.length) {
+      // An endless chart grew: new notes start unjudged, keep the combo going.
+      for (let i = this.seen.length; i < grades.length; i++) this.seen.push(null)
+    }
     if (grades !== this.seenFor || grades.length !== this.seen.length) {
       // A new run or a new pass: start over without replaying old grades.
       this.seenFor = grades

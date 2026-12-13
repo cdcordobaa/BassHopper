@@ -1,0 +1,35 @@
+/* Dexterity Gym */
+.tile-gym { background: linear-gradient(135deg, #0f4c5c, #1b7a5a); border: none; }
+.tile-gym span:not(.tile-icon) { color: #d4fff0; }
+
+.gym-drills { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0.6rem; }
+.gym-drill { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; text-align: left; padding: 0.7rem 0.9rem; border-radius: 12px; background: var(--panel2); border: 1px solid var(--line); opacity: 0.55; }
+.gym-drill span { font-size: 0.8rem; color: var(--muted); }
+.gym-drill.on { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+
+.gym-records { display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; }
+.gym-week { display: flex; gap: 0.4rem; align-items: flex-end; height: 70px; }
+.gym-day { width: 22px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 0.2rem; }
+.gym-day-bar { width: 100%; min-height: 2px; background: linear-gradient(0deg, #1b7a5a, #4fe3a4); border-radius: 4px 4px 0 0; }
+.gym-day span { font-size: 0.7rem; color: var(--muted); }
+
+.gym-play .hud { flex-wrap: wrap; gap: 0.8rem; }
+.gym-meter { display: flex; flex-direction: column; align-items: center; line-height: 1.05; min-width: 64px; }
+.gym-meter b { font-size: 1.35rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+.gym-meter span { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+
+.gym-cue { position: absolute; top: 0.8rem; left: 50%; transform: translateX(-50%); z-index: 5; max-width: 90%; padding: 0.45rem 1rem; border-radius: 999px; background: rgba(10, 12, 24, 0.72); border: 1px solid var(--line); font-weight: 600; text-align: center; animation: cue-in 0.35s ease-out; pointer-events: none; }
+.gym-cue.burst { border-color: #ffd166; color: #ffe39a; }
+.gym-cue.rest { border-color: #4fe3a4; color: #b9ffe0; }
+.gym-cue.variant { border-color: #8ab4ff; color: #cfe0ff; }
+@keyframes cue-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+.gym-news { position: absolute; top: 3.6rem; left: 50%; z-index: 5; font-weight: 900; font-size: 1.3rem; color: #4fe3a4; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8); animation: gym-news 2.8s ease-out forwards; pointer-events: none; white-space: nowrap; }
+@keyframes gym-news { 0% { opacity: 0; transform: translate(-50%, 8px) scale(0.9); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.05); } 80% { opacity: 1; transform: translate(-50%, 0) scale(1); } 100% { opacity: 0; transform: translate(-50%, -10px); } }
+
+.gym-break-timer { font-size: 4rem; font-weight: 900; text-align: center; font-variant-numeric: tabular-nums; color: #4fe3a4; }
+.gym-stretches { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.4rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gym-cue, .gym-news { animation: none; }
+}
