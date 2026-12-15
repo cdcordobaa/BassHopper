@@ -15,7 +15,8 @@ export interface GymSettings {
   mode: 'ladder' | 'free'
   /** Drills for free mode. */
   drills: DrillId[]
-  backing: Extract<Backing, 'click' | 'drums'>
+  /** 'band' = drums plus chords that follow each phrase's key note. */
+  backing: Extract<Backing, 'click' | 'drums' | 'band'>
   style: DrumStyle
   rookie: boolean
   /** Minutes of playing between stretch breaks; 0 = off. */
@@ -31,6 +32,8 @@ export interface GymRecords {
   stageBpm: number | null
   /** Highest stage ever reached. */
   topStage: number
+  /** XP banked toward each ladder stage. */
+  stageXp: number[]
   best: GymLevel | null
   bestCombo: number
   days: Record<string, GymDay>
@@ -42,6 +45,7 @@ const DEFAULTS: GymRecords = {
   stage: 0,
   stageBpm: null,
   topStage: 0,
+  stageXp: [],
   best: null,
   bestCombo: 0,
   days: {},
@@ -96,11 +100,11 @@ export function freeStartBpm(r: GymRecords): number {
 /** Folds one stretch of playing into the records. Pure: returns the new records. */
 export function recordStretch(
   r: GymRecords,
-  s: { seconds: number; peak: GymLevel | null; maxCombo: number; ladder?: { stage: number; bpm: number; top: number } },
+  s: { seconds: number; peak: GymLevel | null; maxCombo: number; ladder?: { stage: number; bpm: number; top: number; xp?: number[] } },
   date = today(),
 ): GymRecords {
   const ladder = s.ladder
-    ? { stage: s.ladder.stage, stageBpm: s.ladder.bpm, topStage: Math.max(r.topStage, s.ladder.top) }
+    ? { stage: s.ladder.stage, stageBpm: s.ladder.bpm, topStage: Math.max(r.topStage, s.ladder.top), stageXp: s.ladder.xp ?? r.stageXp }
     : {}
   const day = r.days[date] ?? { seconds: 0, peakRate: 0 }
   const peakRate = s.peak ? Math.max(day.peakRate, notesPerSec(s.peak)) : day.peakRate
@@ -125,4 +129,17 @@ export function lastDays(r: GymRecords, n = 7, now = new Date()): { date: string
     out.push({ date: key, day: r.days[key] ?? { seconds: 0, peakRate: 0 } })
   }
   return out
+}
+
+/** Days in a row with at least a minute of Gym, counting back from today (or yesterday, if today is still empty). */
+export function streak(r: GymRecords, now = new Date()): number {
+  const played = (d: Date) => (r.days[today(d)]?.seconds ?? 0) >= 60
+  const d = new Date(now)
+  if (!played(d)) d.setDate(d.getDate() - 1)
+  let n = 0
+  while (played(d)) {
+    n++
+    d.setDate(d.getDate() - 1)
+  }
+  return n
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { DRUM_STYLES, playDrumStep } from '../audio/band'
+import { DRUM_STYLES, playChordStab, playDrumStep } from '../audio/band'
 import { engine } from '../audio/engine'
 import type { TimedNote } from '../game/chart'
 import { NORMAL_WINDOWS, ROOKIE_WINDOWS, Scorer, type Grade } from '../game/scorer'
@@ -7,7 +7,7 @@ import { midiToName, positionToMidi, STRINGS } from '../music/notes'
 import { Fretboard, marksForMidi, type Mark } from '../ui/Fretboard'
 import { Highway, type HighwayState } from '../ui/Highway'
 import { useCurrentNote } from '../ui/hooks'
-import { BEATS, DENSITY_NAME, notesPerSec, type BarPlan, type Coach } from './coach'
+import { BEATS, DENSITY_NAME, notesPerSec, XP_TO_PASS, type BarPlan, type Coach } from './coach'
 import { findDrill } from './drills'
 import { clock, type GymSettings } from './store'
 
@@ -75,7 +75,7 @@ export function GymSession({ coach, settings, set, playedBefore, onBreak, onEnd 
     const sc = new Scorer(timed, windowsFor(live.current.rookie))
     const deltas = new Map<number, number>()
     const beatTimes: number[] = []
-    const steps: { time: number; step: number }[] = []
+    const steps: { time: number; step: number; root: number; spb: number }[] = []
     const bars: Bar[] = []
     const bus = ctx.createGain()
     bus.connect(ctx.destination)
@@ -114,7 +114,7 @@ export function GymSession({ coach, settings, set, playedBefore, onBreak, onEnd 
       }))
       sc.append(notes)
       for (let b = 0; b < BEATS; b++) beatTimes.push(start + b * spb)
-      for (let s = 0; s < BEATS * 4; s++) steps.push({ time: start + (s * spb) / 4, step: s })
+      for (let s = 0; s < BEATS * 4; s++) steps.push({ time: start + (s * spb) / 4, step: s, root: plan.root, spb })
       nextBarStart = start + BEATS * spb
       bars.push({ plan, start, end: nextBarStart, first, count: notes.length, reported: false })
       return plan
@@ -193,11 +193,17 @@ export function GymSession({ coach, settings, set, playedBefore, onBreak, onEnd 
         if (st.time >= now - 0.02) {
           if (cfg.backing === 'click') {
             if (st.step % 4 === 0) engine.click(st.time, st.step === 0, bus)
-          } else playDrumStep(ctx, cfg.style, st.step, st.time, bus)
+          } else {
+            playDrumStep(ctx, cfg.style, st.step, st.time, bus)
+            // Band: a chord on beats 1 and 3, on the phrase's key note, so each phrase sounds like a new part of a song.
+            if (cfg.backing === 'band' && st.step % 8 === 0) playChordStab(ctx, st.root, st.time, st.spb * 1.6, bus)
+          }
         }
         nextStep++
       }
 
+      const doneNow = coach.checkGoals({ combo: maxCombo, seconds: played })
+      if (doneNow.length) coach.news = `🎯 Goal done: ${doneNow[0].text}`
       if (coach.news !== lastNews) {
         lastNews = coach.news
         if (coach.news) newsId++
@@ -262,6 +268,8 @@ export function GymSession({ coach, settings, set, playedBefore, onBreak, onEnd 
         <div className="hud-title">
           {drill ? (
             <>
+              {bar?.peek && <span className="gym-tag peek">👀 sneak peek</span>}
+              {bar?.review && <span className="gym-tag review">↺ from earlier</span>}
               <b>{drill.name}</b> <span className="muted small">{drill.trains}</span>
             </>
           ) : (
@@ -269,10 +277,15 @@ export function GymSession({ coach, settings, set, playedBefore, onBreak, onEnd 
           )}
         </div>
         {coach.stages.length > 1 && (
-          <div className="gym-meter" title="Reach the target tempo cleanly to unlock the next stage">
+          <div
+            className="gym-meter"
+            title={`Next stage: play cleanly at ${coach.current.bpm[1]} BPM, or fill the XP meter (${coach.xp[coach.stage]}/${XP_TO_PASS}) with decent phrases`}
+          >
             <b className="gym-stage-name">{coach.current.name}</b>
             <span>stage {coach.stage + 1}/{coach.stages.length}</span>
-            <div className="gym-progress"><div style={{ width: `${coach.progress * 100}%` }} /></div>
+            <div className="gym-progress"><div style={{ width: `${coach.tempoProgress * 100}%` }} /></div>
+            <div className="gym-progress xp"><div style={{ width: `${coach.xpProgress * 100}%` }} /></div>
+            <span>tempo · xp</span>
           </div>
         )}
         <div className="gym-meter">
@@ -287,6 +300,11 @@ export function GymSession({ coach, settings, set, playedBefore, onBreak, onEnd 
           <b>{spread === null ? '–' : `±${Math.round(spread)}`}</b>
           <span>ms spread</span>
         </div>
+        <div className="gym-goals">
+          {coach.goals.map((g) => (
+            <span key={g.key} className={`gym-goal ${g.done ? 'done' : ''}`}>{g.done ? '✓' : '🎯'} {g.text}</span>
+          ))}
+        </div>
         <div className={`hud-combo ${hud.combo >= 10 ? 'hot' : ''}`}>{hud.combo} combo</div>
         <div className="gym-meter">
           <b>{clock(hud.seconds)}</b>
@@ -298,8 +316,9 @@ export function GymSession({ coach, settings, set, playedBefore, onBreak, onEnd 
           <div className="seg">
             <button className={settings.backing === 'click' ? 'on' : ''} onClick={() => set({ backing: 'click' })}>⏱ Click</button>
             <button className={settings.backing === 'drums' ? 'on' : ''} onClick={() => set({ backing: 'drums' })}>🥁 Drums</button>
+            <button className={settings.backing === 'band' ? 'on' : ''} onClick={() => set({ backing: 'band' })}>🎸 Band</button>
           </div>
-          {settings.backing === 'drums' && (
+          {settings.backing !== 'click' && (
             <div className="seg">
               {DRUM_STYLES.map((d) => (
                 <button key={d.id} className={d.id === settings.style ? 'on' : ''} onClick={() => set({ style: d.id })}>

@@ -3,10 +3,10 @@ import { DRUM_STYLES } from '../audio/band'
 import { engine } from '../audio/engine'
 import { loadKit } from '../audio/kit'
 import { useEngine } from '../ui/hooks'
-import { Coach, DENSITY_NAME, freeStage, notesPerSec, STAGES, type GymLevel } from './coach'
+import { Coach, DENSITY_NAME, freeStage, notesPerSec, STAGES, XP_TO_PASS, type GymLevel } from './coach'
 import { DRILLS } from './drills'
 import { GymSession, type StretchStats } from './GymSession'
-import { clock, lastDays, loadGym, recordStretch, saveGym, freeStartBpm, startPoint, type GymRecords, type GymSettings } from './store'
+import { clock, lastDays, loadGym, recordStretch, saveGym, freeStartBpm, startPoint, streak, type GymRecords, type GymSettings } from './store'
 import './gym.css'
 
 const BREAK_OPTIONS = [0, 10, 12, 15, 20]
@@ -67,7 +67,7 @@ export function Gym({ onBack, onSetup }: { onBack: () => void; onSetup: () => vo
     setCoach(
       settings.mode === 'free'
         ? new Coach({ stages: [freeStage(settings.drills)], bpm: freeStartBpm(records), cleanSpreadMs })
-        : new Coach({ ...startPoint(records), cleanSpreadMs }),
+        : new Coach({ ...startPoint(records), xp: records.stageXp, cleanSpreadMs }),
     )
     totals.current = { seconds: 0, hits: 0, misses: 0, maxCombo: 0 }
     await play()
@@ -80,7 +80,7 @@ export function Gym({ onBack, onSetup }: { onBack: () => void; onSetup: () => vo
     t.hits += s.hits
     t.misses += s.misses
     t.maxCombo = Math.max(t.maxCombo, s.maxCombo)
-    const ladder = c.stages === STAGES ? { stage: c.stage, bpm: c.level.bpm, top: c.topStage } : undefined
+    const ladder = c.stages === STAGES ? { stage: c.stage, bpm: c.level.bpm, top: c.topStage, xp: [...c.xp] } : undefined
     update(recordStretch(latest.current, { seconds: s.seconds, peak: c.peak, maxCombo: s.maxCombo, ladder }))
     return { ...t }
   }
@@ -159,6 +159,14 @@ export function Gym({ onBack, onSetup }: { onBack: () => void; onSetup: () => vo
             {c.topStage > 0 ? ` (stage ${c.topStage + 1} of ${STAGES.length})` : ''}. Next time picks up on {c.current.name}.
           </p>
         )}
+        {c && (
+          <ul className="gym-goal-list">
+            {c.goals.map((g) => (
+              <li key={g.key} className={g.done ? 'done' : ''}>{g.done ? '✓' : '○'} {g.text}</li>
+            ))}
+          </ul>
+        )}
+        {streak(records) > 1 && <p>🔥 {streak(records)} days in a row.</p>}
         {c?.peak ? (
           <p>Fastest clean playing: <b>{levelText(c.peak)}</b>.</p>
         ) : (
@@ -198,7 +206,9 @@ export function Gym({ onBack, onSetup }: { onBack: () => void; onSetup: () => vo
           back a stage for a bit.
         </p>
         <p className="muted small">
-          Clean means 90% of notes hit with even timing. A rest bar every 8 bars. Rookie timing makes both easier.
+          Two ways up: play a stage cleanly at its target tempo, or fill its XP meter (every phrase at 70% or better adds some).
+          The first four stages judge gently. Stay on a stage a while and the mix pulls in older exercises and sneak peeks of the
+          next one. A rest bar every 8 bars.
         </p>
         <div className="seg">
           <button className={settings.mode === 'ladder' ? 'on' : ''} onClick={() => set({ mode: 'ladder' })}>🪜 Step by step</button>
@@ -220,6 +230,11 @@ export function Gym({ onBack, onSetup }: { onBack: () => void; onSetup: () => vo
                   <span className="gym-stage-n">{i < start.stage ? '✓' : i + 1}</span>
                   <b>{st.name}</b>
                   <span>{st.adds}</span>
+                  {i === start.stage && Number.isFinite(st.bpm[1]) && (
+                    <div className="gym-progress xp" title={`XP ${records.stageXp[i] ?? 0}/${XP_TO_PASS}`}>
+                      <div style={{ width: `${Math.min(100, ((records.stageXp[i] ?? 0) / XP_TO_PASS) * 100)}%` }} />
+                    </div>
+                  )}
                   <span className="muted small">
                     {DENSITY_NAME[st.density]} · {st.bpm[0]}
                     {Number.isFinite(st.bpm[1]) ? `→${st.bpm[1]}` : '+'} BPM
@@ -252,8 +267,9 @@ export function Gym({ onBack, onSetup }: { onBack: () => void; onSetup: () => vo
           <div className="seg">
             <button className={settings.backing === 'click' ? 'on' : ''} onClick={() => set({ backing: 'click' })}>⏱ Click</button>
             <button className={settings.backing === 'drums' ? 'on' : ''} onClick={() => set({ backing: 'drums' })}>🥁 Drums</button>
+            <button className={settings.backing === 'band' ? 'on' : ''} onClick={() => set({ backing: 'band' })} title="Drums plus chords that follow each phrase">🎸 Band</button>
           </div>
-          {settings.backing === 'drums' && (
+          {settings.backing !== 'click' && (
             <div className="seg">
               {DRUM_STYLES.map((d) => (
                 <button key={d.id} className={d.id === settings.style ? 'on' : ''} onClick={() => set({ style: d.id })}>
@@ -298,6 +314,7 @@ export function Gym({ onBack, onSetup }: { onBack: () => void; onSetup: () => vo
           ) : (
             <p>Starts at <b>{freeStartBpm(records)} BPM</b>, eighth notes.</p>
           )}
+          {streak(records) > 0 && <p>🔥 {streak(records)}-day streak{streak(records) > 1 ? '' : ', come back tomorrow to grow it'}</p>}
           {records.best && <p className="muted">All-time best: {levelText(records.best)} · best combo {records.bestCombo}</p>}
         </div>
       </section>

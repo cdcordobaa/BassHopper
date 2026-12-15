@@ -6,7 +6,9 @@ export interface Pos {
   fret: number
 }
 
-export type DrillId = 'one' | 'two' | 'spider' | 'swaps' | 'skips' | 'octaves' | 'penta' | 'major' | 'shift'
+export type DrillId =
+  | 'one' | 'trill' | 'pedal' | 'open' | 'two' | 'fifths' | 'riffs'
+  | 'spider' | 'swaps' | 'skips' | 'octaves' | 'penta' | 'major' | 'shift'
 
 export interface Drill {
   id: DrillId
@@ -35,6 +37,22 @@ export const SWAPS: number[][] = [
   [3, 1, 4, 2],
 ]
 
+/** Finger pairs for trills: the weak 3rd and 4th fingers get most of the work. */
+export const TRILL_PAIRS: [number, number][] = [[1, 2], [1, 3], [2, 4], [3, 4], [1, 4], [2, 3]]
+
+/**
+ * Short original grooves, as [string offset, fret offset] from a root under finger 1.
+ * Built from root, minor 3rd, 4th, 5th, flat 7th and octave, the notes most bass lines use.
+ */
+export const RIFFS: [number, number][][] = [
+  [[0, 0], [0, 0], [2, 2], [0, 0], [1, 2], [1, 2], [2, 0], [1, 2]],
+  [[0, 0], [0, 3], [1, 0], [1, 2], [2, 0], [1, 2], [1, 0], [0, 3]],
+  [[0, 0], [0, 0], [0, 3], [0, 0], [1, 0], [0, 3], [0, 0], [1, 2]],
+  [[0, 0], [1, 2], [2, 2], [1, 2], [0, 0], [1, 0], [1, 2], [0, 0]],
+  [[0, 0], [2, 2], [2, 0], [1, 2], [1, 0], [0, 3], [0, 0], [0, 0]],
+  [[0, 0], [0, 3], [0, 0], [1, 0], [0, 0], [1, 2], [1, 0], [0, 3]],
+]
+
 export const DRILLS: Drill[] = [
   {
     id: 'one',
@@ -46,6 +64,59 @@ export const DRILLS: Drill[] = [
     cycle: (p, v) => {
       const s = (v % 4) as StringIndex
       return up([p, p + 1, p + 2, p + 3, p + 3, p + 2, p + 1, p], s)
+    },
+  },
+  {
+    id: 'trill',
+    name: 'Trills',
+    trains: 'two fingers trading quickly, building the weak ones',
+    minPos: 1,
+    maxPos: 9,
+    cycle: (p, v) => {
+      const [a, b] = TRILL_PAIRS[v % TRILL_PAIRS.length]
+      const s = (v % 4) as StringIndex
+      return up([a, b, a, b, a, b, a, b].map((f) => p + f - 1), s)
+    },
+  },
+  {
+    id: 'pedal',
+    name: 'Anchor finger',
+    trains: 'finger 1 stays home while the others reach',
+    minPos: 1,
+    maxPos: 9,
+    cycle: (p, v) => up([p, p + 1, p, p + 2, p, p + 3, p, p + 2], (v % 4) as StringIndex),
+  },
+  {
+    id: 'open',
+    name: 'Open & fretted',
+    trains: 'open strings between fretted notes, keeping the hand in place',
+    minPos: 1,
+    maxPos: 9,
+    cycle: (p, v) => up([0, p, 0, p + 1, 0, p + 2, 0, p + 3], (v % 4) as StringIndex),
+  },
+  {
+    id: 'fifths',
+    name: 'Root, fifth, octave',
+    trains: 'the shape under most bass lines',
+    minPos: 1,
+    maxPos: 9,
+    cycle: (p, v) => {
+      const lo = (v % 2) as StringIndex
+      const r = { string: lo, fret: p }
+      const fifth = { string: (lo + 1) as StringIndex, fret: p + 2 }
+      const oct = { string: (lo + 2) as StringIndex, fret: p + 2 }
+      return [r, fifth, oct, fifth, r, r, fifth, oct]
+    },
+  },
+  {
+    id: 'riffs',
+    name: 'Little riffs',
+    trains: 'short grooves that sound like real bass lines',
+    minPos: 1,
+    maxPos: 9,
+    cycle: (p, v) => {
+      const lo = Math.floor(v / RIFFS.length) % 2
+      return RIFFS[v % RIFFS.length].map(([ds, df]) => ({ string: (lo + ds) as StringIndex, fret: p + df }))
     },
   },
   {
