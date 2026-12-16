@@ -1,5 +1,6 @@
 import type * as ToneNS from 'tone'
 import { engine } from '../audio/engine'
+import { kitFor, playKit, type KitSound } from '../audio/kit'
 import { BeatGrid } from './grid'
 import { findStyle, hitAt, swingOffset, type Style } from './styles'
 import { findProgression, guideRoot, harmonyAtBar, PROGRESSIONS, voiceChord, type Harmony, type StyleId } from './theory'
@@ -41,6 +42,8 @@ export function defaultOptions(style: StyleId = 'rock'): BackingOptions {
 interface Band {
   master: ToneNS.Gain
   drums: ToneNS.Gain
+  /** Drum-bus input for the sampled kit (its native node takes the buffer sources). */
+  kitIn: ToneNS.Gain
   snareHp: ToneNS.Filter
   kick: ToneNS.MembraneSynth
   snare: ToneNS.NoiseSynth
@@ -194,21 +197,33 @@ export class Backing {
       Tone.getDraw().schedule(() => this.listeners.forEach((fn) => fn(info)), time + engine.outputLatency())
     }
 
+    const ctx = engine.ctx!
+    const kit = kitFor(ctx)
+    const drum = (sound: KitSound, vel: number) => kit && playKit(ctx, kit, sound, time, band.kitIn.input, vel)
+
     if (bar < 0) {
-      if (s % STEPS_PER_BEAT === 0) band.hat.triggerAttackRelease(400, 0.03, time, s === 0 ? 0.9 : 0.55)
+      if (s % STEPS_PER_BEAT === 0) {
+        if (kit) drum('stick', s === 0 ? 1 : 0.7)
+        else band.hat.triggerAttackRelease(400, 0.03, time, s === 0 ? 0.9 : 0.55)
+      }
       return
     }
 
     const d = style.drums
     const k = hitAt(d.kick, s)
-    if (k) band.kick.triggerAttackRelease(50, 0.25, time, k)
     const sn = hitAt(d.snare, s)
-    if (sn) band.snare.triggerAttackRelease(0.12, time, sn)
     const oh = hitAt(d.openHat, s)
-    if (oh) band.openHat.triggerAttackRelease(300, 0.2, time, oh * 0.6)
-    else {
-      const h = hitAt(d.hat, s)
-      if (h) band.hat.triggerAttackRelease(300, 0.03, time, h * 0.6)
+    const hh = hitAt(d.hat, s)
+    if (kit) {
+      if (k) drum('kick', k)
+      if (sn) drum('snare', sn)
+      if (oh) drum('openHat', oh * 0.85)
+      else if (hh) drum('hat', hh * 0.85)
+    } else {
+      if (k) band.kick.triggerAttackRelease(50, 0.25, time, k)
+      if (sn) band.snare.triggerAttackRelease(0.12, time, sn)
+      if (oh) band.openHat.triggerAttackRelease(300, 0.2, time, oh * 0.6)
+      else if (hh) band.hat.triggerAttackRelease(300, 0.03, time, hh * 0.6)
     }
 
     const h = this.harmonyAt(bar)
@@ -225,6 +240,7 @@ export class Backing {
   private build(Tone: ToneLib): Band {
     const master = new Tone.Gain(this.opts.volume).toDestination()
     const drums = new Tone.Gain(0.9).connect(master)
+    const kitIn = new Tone.Gain(1).connect(drums)
     const kick = new Tone.MembraneSynth({
       pitchDecay: 0.03,
       octaves: 5,
@@ -254,7 +270,7 @@ export class Backing {
     chords.volume.value = -16
     const bass = new Tone.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.01, decay: 0.3, sustain: 0.4, release: 0.3 } }).connect(master)
     bass.volume.value = -12
-    return { master, drums, snareHp, kick, snare, hat, openHat, chords, chordFilter, bass }
+    return { master, drums, kitIn, snareHp, kick, snare, hat, openHat, chords, chordFilter, bass }
   }
 
   private applyTone() {

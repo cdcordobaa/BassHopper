@@ -53,6 +53,8 @@ export class Scorer {
   score = 0
   /** Mutable so timing windows can change mid-run (Rookie toggle). */
   windows: Windows
+  /** Index of the first note not yet judged: everything before it is settled, so loops skip it. */
+  private head = 0
 
   constructor(notes: TimedNote[], windows: Windows = NORMAL_WINDOWS) {
     this.notes = notes
@@ -65,7 +67,8 @@ export class Scorer {
     let best = -1
     let bestDist = Infinity
     let nearestWrong = -1
-    for (const n of this.notes) {
+    for (let i = this.head; i < this.notes.length; i++) {
+      const n = this.notes[i]
       if (this.grades[n.idx] !== null) continue
       const dist = Math.abs(t - n.time)
       if (dist > this.windows.good) {
@@ -98,7 +101,20 @@ export class Scorer {
 
   /** First note not yet judged. */
   nextUnjudged(): TimedNote | undefined {
-    return this.notes.find((n) => this.grades[n.idx] === null)
+    this.advance()
+    for (let i = this.head; i < this.notes.length; i++) if (this.grades[this.notes[i].idx] === null) return this.notes[i]
+    return undefined
+  }
+
+  /**
+   * Adds notes to the end of an endless chart. They must come after every note already there,
+   * with `idx` continuing the sequence (idx === position in `notes`).
+   */
+  append(notes: TimedNote[]) {
+    for (const n of notes) {
+      this.notes.push(n)
+      this.grades.push(null)
+    }
   }
 
   /** Force a judgment (used by wait mode when you finally play the held note). */
@@ -124,7 +140,9 @@ export class Scorer {
   /** Marks notes whose window has passed as misses. */
   tick(now: number): Judgment[] {
     const out: Judgment[] = []
-    for (const n of this.notes) {
+    this.advance()
+    for (let i = this.head; i < this.notes.length; i++) {
+      const n = this.notes[i]
       if (n.time + this.windows.good >= now) break
       if (this.grades[n.idx] === null) {
         this.grade(n.idx, 'miss')
@@ -154,6 +172,10 @@ export class Scorer {
       score: this.score,
       maxCombo: this.maxCombo,
     }
+  }
+
+  private advance() {
+    while (this.head < this.notes.length && this.grades[this.notes[this.head].idx] !== null) this.head++
   }
 
   private grade(idx: number, grade: Grade) {

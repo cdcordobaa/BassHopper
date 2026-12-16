@@ -68,6 +68,7 @@ export function ArenaSession({ song, chart, difficulty, speed, loop, mix, onOffs
     const range = loop ?? { name: 'Whole song', startBeat: 0, endBeat: chart.lengthBeats }
     const notes = played.notes.filter((n) => n.t >= range.startBeat && n.t < range.endBeat)
     const noteSec = notes.map((n) => beatToSec(chart, n.t))
+    const noteEndSec = notes.map((n) => beatToSec(chart, n.t + n.dur))
     const gridStart = Math.floor(range.startBeat / chart.beatsPerBar) * chart.beatsPerBar
     const gridSec: number[] = []
     for (let b = gridStart; b <= Math.ceil(range.endBeat); b++) gridSec.push(beatToSec(chart, b))
@@ -96,12 +97,15 @@ export function ArenaSession({ song, chart, difficulty, speed, loop, mix, onOffs
     let started = false
     let finished = false
     let restartOnResume = false
-    let clicks: OscillatorNode[] = []
+    let clicks: AudioScheduledSourceNode[] = []
     let taps: number[] = []
     let tapHint: number | null = null
 
     const retime = () => {
-      for (let i = 0; i < timed.length; i++) timed[i].time = toCtx(noteSec[i])
+      for (let i = 0; i < timed.length; i++) {
+        timed[i].time = toCtx(noteSec[i])
+        timed[i].end = toCtx(noteEndSec[i])
+      }
       for (let i = 0; i < gridSec.length; i++) beatTimes[i] = toCtx(gridSec[i])
     }
 

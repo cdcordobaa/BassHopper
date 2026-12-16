@@ -2,7 +2,7 @@ import { playerLevel, streak, useProgress } from '../game/progress'
 import { nextUp as firstToLearn } from './PathMap'
 import { lastInput, reconnectLast, useEngine } from './hooks'
 
-export function Home({ go }: { go: (screen: 'path' | 'free' | 'setup' | 'arena' | 'solo' | 'jam', levelId?: string) => void }) {
+export function Home({ go }: { go: (screen: 'path' | 'free' | 'setup' | 'arena' | 'solo' | 'jam' | 'gym', levelId?: string) => void }) {
   const e = useEngine()
   const p = useProgress()
   const lvl = playerLevel(p.xp)
@@ -47,6 +47,11 @@ export function Home({ go }: { go: (screen: 'path' | 'free' | 'setup' | 'arena' 
           <span className="tile-icon">🗺️</span>
           <b>Continue the Path</b>
           <span>Next: {nextUp.id} · {nextUp.title}</span>
+        </button>
+        <button className="tile tile-gym" onClick={() => go('gym')}>
+          <span className="tile-icon">💪</span>
+          <b>Dexterity Gym</b>
+          <span>Endless drills that adapt to you</span>
         </button>
         <button className="tile" onClick={() => go('path')}>
           <span className="tile-icon">⭐</span>
