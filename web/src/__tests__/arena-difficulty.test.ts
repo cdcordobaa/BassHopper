@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseNotation, type Chart, type ChartNote } from '../game/chart'
-import { deriveDifficulty, simplestPosition } from '../arena/difficulty'
+import { deriveDifficulty, hasAuthoredLevel, simplestPosition } from '../arena/difficulty'
 import { positionToMidi } from '../music/notes'
 
 function chart(notation: string, step = 1): Chart {
@@ -78,5 +78,23 @@ describe('simplestPosition', () => {
     expect(simplestPosition({ t: 0, dur: 1, string: 0, fret: 10 })).toMatchObject({ string: 2, fret: 0 }) // D
     expect(simplestPosition({ t: 0, dur: 1, string: 0, fret: 12 })).toMatchObject({ string: 2, fret: 2 }) // E2 → D string fret 2
     expect(simplestPosition({ t: 0, dur: 1, string: 0, fret: 1 })).toMatchObject({ string: 0, fret: 1 })
+  })
+})
+
+describe('arranged levels', () => {
+  const full: Chart = { id: 'x', title: 'x', bpm: 120, beatsPerBar: 4, lengthBeats: 4, notes: parseNotation('E0*0.5 E0*0.5 A3*0.5 A3*0.5 D2 G0').notes }
+  const rookie: ChartNote[] = [{ t: 2, dur: 2, string: 1, fret: 3 }, { t: 0, dur: 2, string: 0, fret: 0 }]
+
+  it('uses a level written for the song instead of deriving it', () => {
+    const c = { ...full, levels: { rookie } }
+    expect(hasAuthoredLevel(c, 'rookie')).toBe(true)
+    expect(deriveDifficulty(c, 'rookie').notes.map((n) => n.t)).toEqual([0, 2])
+  })
+
+  it('still derives levels the song does not have', () => {
+    const c = { ...full, levels: { rookie } }
+    expect(hasAuthoredLevel(c, 'groove')).toBe(false)
+    expect(deriveDifficulty(c, 'groove').notes.length).toBeGreaterThan(0)
+    expect(deriveDifficulty(c, 'full').notes).toHaveLength(full.notes.length)
   })
 })

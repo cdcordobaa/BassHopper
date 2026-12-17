@@ -3,6 +3,9 @@ import { positionsForMidi, positionToMidi } from '../music/notes'
 
 export type Difficulty = 'rookie' | 'groove' | 'full'
 
+/** Easier versions written for a song (by the arranger or by hand); used instead of deriving them. */
+export type Levels = Partial<Record<Difficulty, ChartNote[]>>
+
 export const DIFFICULTIES: { id: Difficulty; label: string; blurb: string }[] = [
   { id: 'rookie', label: 'Rookie', blurb: 'Beats 1 and 3, easiest positions' },
   { id: 'groove', label: 'Groove', blurb: 'One note per beat, no fast fills' },
@@ -60,8 +63,18 @@ function rookieNotes(notes: ChartNote[], beatsPerBar: number, lengthBeats: numbe
   return nearestTo(notes, targets, 1).map(simplestPosition)
 }
 
-/** Derives an easier chart from a full one. Pure; tempo map and sections are kept. */
-export function deriveDifficulty<C extends Chart>(chart: C, difficulty: Difficulty): C {
+/** True when the chart carries its own version of this level. */
+export function hasAuthoredLevel(chart: Chart & { levels?: Levels }, difficulty: Difficulty): boolean {
+  return Boolean(chart.levels?.[difficulty]?.length)
+}
+
+/**
+ * Derives an easier chart from a full one, or uses the chart's own version of the level when it
+ * has one. Pure; tempo map and sections are kept.
+ */
+export function deriveDifficulty<C extends Chart & { levels?: Levels }>(chart: C, difficulty: Difficulty): C {
+  const authored = chart.levels?.[difficulty]
+  if (authored?.length) return { ...chart, notes: [...authored].sort((a, b) => a.t - b.t) }
   const sorted = [...chart.notes].sort((a, b) => a.t - b.t)
   let notes: ChartNote[]
   if (difficulty === 'groove') notes = grooveNotes(sorted)

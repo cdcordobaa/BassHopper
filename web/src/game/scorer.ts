@@ -1,7 +1,11 @@
 import { midiToName, sameNoteForgiving } from '../music/notes'
 import type { TimedNote } from './chart'
+import { OVERDRIVE_NOTES } from './gold'
 
 export type Grade = 'perfect' | 'good' | 'miss'
+
+/** What a judgment did to a gold riff: a gold note hit, the whole riff nailed, or the riff broken. */
+export type GoldEvent = 'hit' | 'complete' | 'broken'
 
 export interface Judgment {
   kind: 'judgment'
@@ -9,6 +13,7 @@ export interface Judgment {
   grade: Grade
   /** Positive = late, negative = early (seconds). */
   delta?: number
+  gold?: GoldEvent
 }
 
 export interface WrongNote {
@@ -53,13 +58,29 @@ export class Scorer {
   score = 0
   /** Mutable so timing windows can change mid-run (Rookie toggle). */
   windows: Windows
+  /** Judged notes left in Overdrive (score ×2 on top of the combo multiplier). */
+  overdrive = 0
   /** Index of the first note not yet judged: everything before it is settled, so loops skip it. */
   private head = 0
+  /** Gold riffs: note idx → run number, and per run how many notes are still to hit (-1 = broken). */
+  private runOf = new Map<number, number>()
+  private runLeft: number[] = []
 
   constructor(notes: TimedNote[], windows: Windows = NORMAL_WINDOWS) {
     this.notes = notes
     this.windows = windows
     this.grades = notes.map(() => null)
+  }
+
+  /** Marks runs of note indices as gold riffs (see game/gold.ts). Call before play starts. */
+  setGold(runs: number[][]) {
+    this.runOf.clear()
+    this.runLeft = runs.map((r) => r.length)
+    runs.forEach((r, k) => r.forEach((idx) => this.runOf.set(idx, k)))
+  }
+
+  isGold(idx: number): boolean {
+    return this.runOf.has(idx)
   }
 
   /** A note was played at time t (already latency-corrected). */
@@ -84,8 +105,8 @@ export class Scorer {
     }
     if (best >= 0) {
       const grade: Grade = bestDist <= this.windows.perfect ? 'perfect' : 'good'
-      this.grade(best, grade)
-      return { kind: 'judgment', idx: best, grade, delta: t - this.notes[best].time }
+      const gold = this.grade(best, grade)
+      return withGold({ kind: 'judgment', idx: best, grade, delta: t - this.notes[best].time }, gold)
     }
     if (nearestWrong >= 0) {
       this.combo = 0
@@ -119,8 +140,7 @@ export class Scorer {
 
   /** Force a judgment (used by wait mode when you finally play the held note). */
   hit(idx: number, grade: Grade): Judgment {
-    this.grade(idx, grade)
-    return { kind: 'judgment', idx, grade }
+    return withGold({ kind: 'judgment', idx, grade }, this.grade(idx, grade))
   }
 
   /**
@@ -145,8 +165,8 @@ export class Scorer {
       const n = this.notes[i]
       if (n.time + this.windows.good >= now) break
       if (this.grades[n.idx] === null) {
-        this.grade(n.idx, 'miss')
-        out.push({ kind: 'judgment', idx: n.idx, grade: 'miss' })
+        const gold = this.grade(n.idx, 'miss')
+        out.push(withGold({ kind: 'judgment', idx: n.idx, grade: 'miss' }, gold))
       }
     }
     return out
@@ -178,14 +198,31 @@ export class Scorer {
     while (this.head < this.notes.length && this.grades[this.notes[this.head].idx] !== null) this.head++
   }
 
-  private grade(idx: number, grade: Grade) {
+  private grade(idx: number, grade: Grade): GoldEvent | undefined {
     this.grades[idx] = grade
+    const run = this.runOf.get(idx)
+    const boost = this.overdrive > 0 ? 2 : 1
+    if (this.overdrive > 0) this.overdrive--
     if (grade === 'miss') {
       this.combo = 0
-      return
+      if (run === undefined || this.runLeft[run] < 0) return undefined
+      this.runLeft[run] = -1
+      return 'broken'
     }
-    this.score += (grade === 'perfect' ? 100 : 60) * this.multiplier()
+    const gold = run !== undefined ? 2 : 1
+    this.score += (grade === 'perfect' ? 100 : 60) * this.multiplier() * boost * gold
     this.combo++
     this.maxCombo = Math.max(this.maxCombo, this.combo)
+    if (run === undefined) return undefined
+    if (this.runLeft[run] < 0) return 'hit'
+    this.runLeft[run]--
+    if (this.runLeft[run] > 0) return 'hit'
+    this.overdrive = OVERDRIVE_NOTES
+    return 'complete'
   }
+}
+
+function withGold(j: Judgment, gold: GoldEvent | undefined): Judgment {
+  if (gold) j.gold = gold
+  return j
 }

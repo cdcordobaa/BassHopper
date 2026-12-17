@@ -1,3 +1,4 @@
+import type { Levels } from './difficulty'
 import type { Chart } from '../game/chart'
 
 // Relative so requests go through the Vite proxy: same origin keeps createMediaElementSource audible (no CORS taint).
@@ -41,6 +42,8 @@ export type SongChart = Chart & {
   tempoMap: { beat: number; bpm: number }[]
   sections: { beat: number; name: string }[]
   droppedNotes?: number
+  /** Easier versions arranged for this song (Rookie, Groove), used instead of derived ones. */
+  levels?: Levels
 }
 
 export interface ImportRequest {

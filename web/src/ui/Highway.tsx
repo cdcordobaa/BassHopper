@@ -14,6 +14,12 @@ export interface HighwayState {
   showNames: boolean
   /** Recent hits for the burst effect: lane + time. */
   bursts: { string: number; time: number; grade: Grade }[]
+  /** Note idx of gold-riff notes (score double; nail the whole riff for Overdrive). */
+  gold?: ReadonlySet<number>
+  /** True while Overdrive (double score) is running. */
+  overdrive?: () => boolean
+  /** Big moments for the visuals: a gold riff nailed. Visual-clock time. */
+  events?: { kind: 'riff' | 'milestone'; time: number }[]
 }
 
 const LOOKAHEAD = 2.4
@@ -257,8 +263,9 @@ function Highway2D({ state }: { state: React.RefObject<HighwayState> }) {
       })
 
       // Hit line
-      g.strokeStyle = gold ? GOLD : `rgba(255,255,255,${0.6 + pulse * 0.4})`
-      g.lineWidth = 3 + pulse * 2
+      const od = !!s.overdrive?.()
+      g.strokeStyle = od ? (calm || Math.floor(anim * 8) % 2 ? '#7ad7ff' : GOLD) : gold ? GOLD : `rgba(255,255,255,${0.6 + pulse * 0.4})`
+      g.lineWidth = (od ? 5 : 3) + pulse * (od ? 4 : 2)
       g.beginPath()
       g.moveTo(xAt(-0.5, 0), hitY)
       g.lineTo(xAt(3.5, 0), hitY)
@@ -329,10 +336,11 @@ function Highway2D({ state }: { state: React.RefObject<HighwayState> }) {
         const y = yAt(d)
         const w = laneW * 0.8 * sc
         const h = laneW * 0.42 * sc
-        const color = grade === 'miss' ? '#555' : STRINGS[n.string].color
+        const isGold = grade !== 'miss' && !!s.gold?.has(n.idx)
+        const color = grade === 'miss' ? '#555' : isGold ? GOLD : STRINGS[n.string].color
         g.save()
         g.shadowColor = color
-        g.shadowBlur = grade === 'miss' ? 0 : 18 * sc
+        g.shadowBlur = grade === 'miss' ? 0 : (isGold ? 30 : 18) * sc
         g.fillStyle = color
         g.beginPath()
         g.roundRect(x - w / 2, y - h / 2, w, h, h * 0.35)
@@ -344,6 +352,16 @@ function Highway2D({ state }: { state: React.RefObject<HighwayState> }) {
           g.beginPath()
           g.roundRect(x - w * 0.42, y - h * 0.44, w * 0.84, h * 0.32, h * 0.16)
           g.fill()
+        }
+        if (isGold) {
+          // Gold riff: a lane-coloured rim so you still know the string, and a twinkling star.
+          g.strokeStyle = STRINGS[n.string].color
+          g.lineWidth = Math.max(1.5, 3 * sc)
+          g.beginPath()
+          g.roundRect(x - w / 2, y - h / 2, w, h, h * 0.35)
+          g.stroke()
+          const tw = calm ? 1 : 0.75 + 0.25 * Math.sin(anim * 9 + n.idx)
+          star(g, x + w * 0.5, y - h * 0.5, h * 0.42 * tw, '#fff6c8')
         }
         g.fillStyle = '#0d0b14'
         g.textAlign = 'center'
@@ -432,4 +450,21 @@ function hex(a: number): string {
 function mix(a: string, b: string, t: number): string {
   const c = (s: string, i: number) => parseInt(s.slice(1 + i * 2, 3 + i * 2), 16)
   return '#' + [0, 1, 2].map((i) => Math.round(c(a, i) + (c(b, i) - c(a, i)) * t).toString(16).padStart(2, '0')).join('')
+}
+
+/** A four-pointed sparkle centred on (x, y). */
+function star(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string) {
+  g.save()
+  g.fillStyle = color
+  g.shadowColor = color
+  g.shadowBlur = r * 2
+  g.beginPath()
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4
+    const rr = i % 2 ? r * 0.28 : r
+    g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr)
+  }
+  g.closePath()
+  g.fill()
+  g.restore()
 }

@@ -3,13 +3,17 @@ import { chartToTab } from '../game/chart'
 import { useEngine } from '../ui/hooks'
 import type { Song, SongChart } from './api'
 import type { Mix } from './ArenaSession'
-import { DIFFICULTIES, deriveDifficulty, type Difficulty } from './difficulty'
+import { DIFFICULTIES, deriveDifficulty, hasAuthoredLevel, type Difficulty } from './difficulty'
 import { OffsetNudge } from './OffsetNudge'
+import { PracticeControls } from './PracticeControls'
+import { defaultPractice, type Practice } from './stepper'
 import { loadArena } from './store'
 import { barsToRange, loopOptions, type LoopRange } from './sync'
 import './arena.css'
 
 const SPEEDS = [0.5, 0.75, 0.9, 1]
+/** Slowest the tempo slider goes; below this the stretched audio gets smeary. */
+const MIN_SPEED = 0.4
 const PREVIEW_BARS = 4
 
 export interface ArenaSettings {
@@ -17,6 +21,10 @@ export interface ArenaSettings {
   speed: number
   loop: LoopRange | null
   mix: Mix
+  /** Step-through practice (chunks of bars); takes the place of the loop when on. */
+  practice: Practice | null
+  /** Metronome click during play (set from the ⚙ panel). */
+  metronome?: boolean
 }
 
 interface Props {
@@ -28,13 +36,15 @@ interface Props {
   onOffset: (offsetSec: number) => void
   onPlay: () => void
   onFree: () => void
+  /** Hear the chosen level played by a synth bass over the band. */
+  onAudition: () => void
   onBack: () => void
   onSetup: () => void
 }
 
-export function SongScreen({ song, chart, chartError, settings, onSettings, onOffset, onPlay, onFree, onBack, onSetup }: Props) {
+export function SongScreen({ song, chart, chartError, settings, onSettings, onOffset, onPlay, onFree, onAudition, onBack, onSetup }: Props) {
   const e = useEngine()
-  const { difficulty, speed, loop, mix } = settings
+  const { difficulty, speed, loop, mix, practice } = settings
   const best = loadArena().songs[song.id] ?? {}
   const loops = useMemo(() => (chart ? loopOptions(chart) : []), [chart])
   const bars = chart ? Math.max(1, Math.ceil(chart.lengthBeats / chart.beatsPerBar)) : 1
@@ -85,12 +95,22 @@ export function SongScreen({ song, chart, chartError, settings, onSettings, onOf
               {DIFFICULTIES.map((d) => (
                 <button key={d.id} className={d.id === difficulty ? 'arena-diff on' : 'arena-diff'} onClick={() => onSettings({ difficulty: d.id })}>
                   <b>{d.label}</b>
-                  <span className="muted small">{d.blurb}</span>
+                  <span className="muted small">{hasAuthoredLevel(chart, d.id) ? 'Arranged for this song: keeps its rhythm' : d.blurb}</span>
                   <span className="stars">{[1, 2, 3].map((i) => <span key={i} className={i <= (best[d.id]?.stars ?? 0) ? 'lit' : ''}>★</span>)}</span>
                 </button>
               ))}
             </div>
             <pre className="tab">{preview}</pre>
+            <div className="row">
+              <button onClick={onAudition} title="A synth bass plays this level over the band, so you can hear whether it sounds like the song">
+                👂 Audition this level
+              </button>
+              {song.stems.includes('bass') && (
+                <a className="muted small" href={`/api/songs/${encodeURIComponent(song.id)}/review`} target="_blank" rel="noreferrer">
+                  🔍 Check the tab against the real bass (spectrogram)
+                </a>
+              )}
+            </div>
             {chart.droppedNotes ? <p className="muted small">{chart.droppedNotes} notes were out of 4-string range and left out.</p> : null}
           </section>
 
@@ -108,6 +128,20 @@ export function SongScreen({ song, chart, chartError, settings, onSettings, onOf
                 {bpm} BPM{tempoChanges && ' (tempo changes)'}
               </span>
             </div>
+            <label className="row arena-speed">
+              <span className="muted small">Tempo</span>
+              <input
+                type="range"
+                min={MIN_SPEED}
+                max={1}
+                step={0.05}
+                value={speed}
+                onChange={(e) => onSettings({ speed: Number(e.target.value) })}
+                aria-label="Practice tempo"
+              />
+              <b>{Math.round(speed * 100)}%</b>
+              {chart && <span className="muted small">{bpm} of {Math.round(chart.bpm)} BPM · pitch stays the same</span>}
+            </label>
             <div className="row arena-loop">
               <label>
                 <span className="muted small">Loop</span>
@@ -133,7 +167,21 @@ export function SongScreen({ song, chart, chartError, settings, onSettings, onOf
               <input type="number" min={1} max={bars} value={customTo} onChange={(ev) => setCustomTo(Number(ev.target.value))} />
               <button onClick={() => onSettings({ loop: barsToRange(chart.beatsPerBar, Math.min(customFrom, bars), Math.min(customTo, bars)) })}>Loop these</button>
             </div>
-            {loop && <p className="muted small">Loops repeat until you quit; stars are only awarded for whole-song runs.</p>}
+            {loop && !practice && <p className="muted small">Loops repeat until you quit; stars are only awarded for whole-song runs.</p>}
+            <label className="check arena-step-toggle">
+              <input
+                type="checkbox"
+                checked={practice !== null}
+                onChange={(ev) => onSettings({ practice: ev.target.checked ? defaultPractice(difficulty, loop ? Math.floor(loop.startBeat / chart.beatsPerBar) + 1 : 1) : null })}
+              />{' '}
+              <b>Step through the song:</b> loop a few bars until you play them cleanly, then move on to the next ones
+            </label>
+            {practice && (
+              <>
+                <PracticeControls value={practice} totalBars={bars} onChange={(p) => onSettings({ practice: p })} />
+                <p className="muted small">Keys while playing: [ previous chunk · R restart it · ] skip ahead · S settings. Chunks with nothing to play are skipped.</p>
+              </>
+            )}
           </section>
         </>
       )}
@@ -179,7 +227,7 @@ export function SongScreen({ song, chart, chartError, settings, onSettings, onOf
       <div className="row center">
         {chart && (
           <button className="primary huge" onClick={onPlay}>
-            ▶ {loop ? 'Loop' : 'Play'}
+            ▶ {practice ? 'Step through' : loop ? 'Loop' : 'Play'}
           </button>
         )}
         <button className={chart ? 'ghost' : 'primary huge'} onClick={onFree} disabled={chart === undefined && !chartError}>

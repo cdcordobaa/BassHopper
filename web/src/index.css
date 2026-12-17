@@ -110,6 +110,10 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
 .hw3d-callout { position: absolute; left: 0; right: 0; top: 26%; text-align: center; font-size: clamp(2rem, 6vw, 4rem); font-weight: 900; color: #fff; text-shadow: 0 0 30px #ff4d6d; pointer-events: none; opacity: 0; }
 .hw3d-callout.gold { text-shadow: 0 0 30px #ffd166; }
 .hw3d-callout.show { animation: callout 1.4s ease-out forwards; }
+.hw3d-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at 50% 85%, rgba(255,240,200,0.85), rgba(255,170,60,0.35) 40%, transparent 75%); mix-blend-mode: screen; }
+.hw3d-flash.show { animation: hw3d-flash 0.7s ease-out forwards; }
+@keyframes hw3d-flash { 0% { opacity: 0.95; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .hw3d-flash.show { animation-duration: 0.4s; } @keyframes hw3d-flash { 0% { opacity: 0.25; } 100% { opacity: 0; } } }
 @keyframes callout { 0% { opacity: 0; transform: scale(0.7); } 15% { opacity: 1; transform: scale(1.08); } 70% { opacity: 1; transform: scale(1) translateY(-10px); } 100% { opacity: 0; transform: translateY(-20px); } }
 .countin { position: absolute; inset: 0; display: grid; place-items: center; font-size: 9rem; font-weight: 900; color: #fff; text-shadow: 0 0 40px var(--accent); pointer-events: none; }
 .feedback { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); font-size: 1.6rem; font-weight: 900; letter-spacing: 0.05em; pointer-events: none; animation: pop 0.6s ease-out forwards; white-space: nowrap; }

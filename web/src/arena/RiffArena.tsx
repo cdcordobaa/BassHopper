@@ -14,7 +14,7 @@ import './arena.css'
 type View =
   | { name: 'library' }
   | { name: 'song' }
-  | { name: 'play' | 'free'; run: number }
+  | { name: 'play' | 'free' | 'audition'; run: number; resumeBeat?: number }
   | { name: 'results'; summary: ScoreSummary; xp: number; avgDelta: number | null }
 
 function initialSettings(): ArenaSettings {
@@ -23,6 +23,7 @@ function initialSettings(): ArenaSettings {
     difficulty: p.difficulty,
     speed: p.speed,
     loop: null,
+    practice: null,
     // On a mic the guide bass would be heard and scored as you, so it starts silent.
     mix: { band: p.band, guide: engine.source?.kind === 'mic' ? 0 : 0.6, duck: p.duck },
   }
@@ -55,7 +56,7 @@ export function RiffArena({ onBack, onSetup }: { onBack: () => void; onSetup: ()
     setSong(s)
     setChart(undefined)
     setChartError(null)
-    setSettings((st) => ({ ...st, loop: null }))
+    setSettings((st) => ({ ...st, loop: null, practice: null }))
     setView({ name: 'song' })
     getChart(s.id)
       .then((c) => {
@@ -81,7 +82,7 @@ export function RiffArena({ onBack, onSetup }: { onBack: () => void; onSetup: ()
     patchTimer.current = window.setTimeout(flushPatch, 600)
   }
 
-  const go = async (name: 'play' | 'free') => {
+  const go = async (name: 'play' | 'free' | 'audition') => {
     await engine.context()
     runs.current++
     setView({ name, run: runs.current })
@@ -94,21 +95,33 @@ export function RiffArena({ onBack, onSetup }: { onBack: () => void; onSetup: ()
   const toSong = () => setView({ name: 'song' })
   const toLibrary = () => setView({ name: 'library' })
 
-  if (view.name === 'play' && chart) {
+  if ((view.name === 'play' || view.name === 'audition') && chart) {
     return (
       <ArenaSession
         key={view.run}
+        audition={view.name === 'audition'}
         song={song}
         chart={chart}
         difficulty={settings.difficulty}
         speed={settings.speed}
         loop={settings.loop}
+        practice={settings.practice}
+        metronome={settings.metronome}
+        resumeBeat={view.resumeBeat}
         mix={settings.mix}
         onOffset={updateOffset}
         onQuit={toSong}
+        onApply={(patch, resumeBeat) => {
+          // ⚙ panel: restart the session with the new settings, picking up where it was.
+          updateSettings(patch)
+          runs.current++
+          setView({ name: view.name, run: runs.current, resumeBeat })
+        }}
         onDone={(summary, avgDelta) => {
-          recordArenaRun(song.id, settings.difficulty, summary)
-          const xp = recordRun(`song:${song.id}:${settings.difficulty}`, summary)
+          // A run restarted mid-song isn't a whole-song run: show it, but keep it off the records.
+          const whole = !view.resumeBeat
+          if (whole) recordArenaRun(song.id, settings.difficulty, summary)
+          const xp = whole ? recordRun(`song:${song.id}:${settings.difficulty}`, summary) : 0
           setView({ name: 'results', summary, xp, avgDelta })
         }}
       />
@@ -145,6 +158,7 @@ export function RiffArena({ onBack, onSetup }: { onBack: () => void; onSetup: ()
       onOffset={updateOffset}
       onPlay={() => void go('play')}
       onFree={() => void go('free')}
+      onAudition={() => void go('audition')}
       onBack={toLibrary}
       onSetup={onSetup}
     />

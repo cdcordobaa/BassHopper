@@ -8,6 +8,9 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { STRINGS, midiToName } from '../music/notes'
 import type { HighwayState } from './Highway'
 import { HighwayFx, TIERS } from './highwayFx'
+import { fireworkOnBeat } from '../game/gold'
+import { heatFor, milestoneCrossed, milestoneName } from './highway3dHype'
+import { Fireworks, Horns } from './highway3dShow'
 
 const LOOKAHEAD = 2.4
 /** World units of neck per LOOKAHEAD seconds. */
@@ -17,7 +20,9 @@ const NECK_W = LANE * 4 + 0.7
 const TAIL_MIN = 0.3
 const RADIUS = [0.075, 0.062, 0.05, 0.04]
 const GOLD = new THREE.Color('#ffd166')
-const MAX_SPARKS = 700
+const MAX_SPARKS = 2200
+const SPEED_LINES = 90
+const SHOCKS = 10
 const BG = '#0d0b14'
 
 const laneX = (i: number) => (i - 1.5) * LANE
@@ -27,6 +32,7 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
   const host = useRef<HTMLDivElement>(null)
   const callout = useRef<HTMLDivElement>(null)
   const broke = useRef<HTMLDivElement>(null)
+  const flashEl = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const el = host.current!
@@ -44,8 +50,12 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
     renderer.domElement.className = 'highway'
 
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color(BG)
-    scene.fog = new THREE.Fog(BG, 16, LEN + 6)
+    const bgBase = new THREE.Color(BG)
+    const bgHot = new THREE.Color('#3a0f22')
+    const bgNow = new THREE.Color(BG)
+    scene.background = bgNow
+    const fog = new THREE.Fog(BG, 16, LEN + 6)
+    scene.fog = fog
     const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 120)
     camera.position.set(0, 3.3, 5.4)
     camera.lookAt(0, 0, -9)
@@ -136,6 +146,9 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
     const gemGeo = new RoundedBoxGeometry(0.92, 0.3, 0.56, 3, 0.1)
     const gemMats = STRINGS.map((s) => new THREE.MeshStandardMaterial({ color: s.color, emissive: s.color, emissiveIntensity: 0.55, roughness: 0.25, metalness: 0.1 }))
     const missMat = new THREE.MeshStandardMaterial({ color: '#555555', roughness: 0.6 })
+    // Gold-riff notes: polished gold that glints
+    const goldGemMat = new THREE.MeshStandardMaterial({ color: '#ffcf4a', emissive: '#ffb300', emissiveIntensity: 0.8, roughness: 0.12, metalness: 0.85 })
+    const odBlue = new THREE.Color('#7ad7ff')
     // Fret numbers are upright badges that always face you, drawn after the glow so they stay sharp.
     const labelScene = new THREE.Scene()
     const labels = new Map<string, THREE.SpriteMaterial>()
@@ -180,7 +193,8 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
     const pGeo = new THREE.BufferGeometry()
     pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3))
     pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3))
-    const points = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.11, vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }))
+    const glow = glowTexture()
+    const points = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.2, map: glow, vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }))
     points.frustumCulled = false
     scene.add(points)
     const spawn = (x: number, y: number, z: number, vx: number, vy: number, vz: number, c: THREE.Color, life: number, grav: number) => {
@@ -193,8 +207,13 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
       pGrav[k] = grav
     }
     const white = new THREE.Color('#ffffff')
+    const laneColors = STRINGS.map((st) => new THREE.Color(st.color))
+    const flameC = new THREE.Color('#ff7a2f')
+    const emberC = new THREE.Color('#ffb347')
+    const goldC = new THREE.Color('#ffd166')
+    const rainbow = new THREE.Color()
     const burst = (lane: number, count: number, power: number) => {
-      const c = new THREE.Color(STRINGS[lane].color)
+      const c = laneColors[lane]
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2
         const up = 0.5 + Math.random()
@@ -203,13 +222,86 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
       }
     }
 
+    // A column of light shooting up from the lane (on fire and up)
+    const pillar = (lane: number, count: number, c: THREE.Color) => {
+      for (let i = 0; i < count; i++)
+        spawn(laneX(lane) + (Math.random() - 0.5) * 0.5, 0.3, (Math.random() - 0.5) * 0.3, 0, 4 + Math.random() * 6, 0,
+          Math.random() < 0.35 ? white : c, 0.35 + Math.random() * 0.3, -2)
+    }
+
+    // Shockwave rings: small per-lane ones on perfect hits, a big one across the neck on milestones
+    const shockGeo = new THREE.RingGeometry(0.85, 1, 64)
+    shockGeo.rotateX(-Math.PI / 2)
+    const shocks = Array.from({ length: SHOCKS }, () => {
+      const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
+      const mesh = new THREE.Mesh(shockGeo, mat)
+      mesh.visible = false
+      scene.add(mesh)
+      return { mesh, mat, age: 0, life: 1, from: 1, to: 1 }
+    })
+    let shockNext = 0
+    const shock = (x: number, c: THREE.Color, from: number, to: number, life: number) => {
+      const k = shocks[shockNext]
+      shockNext = (shockNext + 1) % SHOCKS
+      k.mesh.position.set(x, 0.1, 0)
+      k.mat.color.copy(c)
+      k.age = 0
+      k.life = life
+      k.from = from
+      k.to = to
+      k.mesh.visible = true
+    }
+
+    // Soft halos over each target ring, brighter the hotter you are
+    const halos = STRINGS.map((st, i) => {
+      const mat = new THREE.SpriteMaterial({ map: glow, color: st.color, blending: THREE.AdditiveBlending, transparent: true, opacity: 0, depthWrite: false, toneMapped: false })
+      const sp = new THREE.Sprite(mat)
+      sp.position.set(laneX(i), 0.35, 0)
+      sp.scale.setScalar(1.6)
+      scene.add(sp)
+      return { sp, mat }
+    })
+
+    // Speed lines streaking past on both sides when you're hot
+    const slPos = new Float32Array(SPEED_LINES * 6)
+    const slCol = new Float32Array(SPEED_LINES * 6)
+    const slX = new Float32Array(SPEED_LINES)
+    const slY = new Float32Array(SPEED_LINES)
+    const slZ = new Float32Array(SPEED_LINES)
+    const slV = new Float32Array(SPEED_LINES)
+    const placeLine = (k: number, z: number) => {
+      const side = Math.random() < 0.5 ? -1 : 1
+      slX[k] = side * (NECK_W / 2 + 0.8 + Math.random() * 9)
+      slY[k] = 0.2 + Math.random() * 7
+      slZ[k] = z
+      slV[k] = 0.8 + Math.random() * 1.4
+    }
+    for (let k = 0; k < SPEED_LINES; k++) placeLine(k, -Math.random() * (LEN + 10))
+    const slGeo = new THREE.BufferGeometry()
+    slGeo.setAttribute('position', new THREE.BufferAttribute(slPos, 3))
+    slGeo.setAttribute('color', new THREE.BufferAttribute(slCol, 3))
+    const speedLines = new THREE.LineSegments(slGeo, new THREE.LineBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false }))
+    speedLines.frustumCulled = false
+    speedLines.visible = false
+    scene.add(speedLines)
+
     // Faraway stars for depth
     const starPos = new Float32Array(600 * 3)
     for (let i = 0; i < 600; i++) starPos.set([(Math.random() - 0.5) * 120, 4 + Math.random() * 40, -40 - Math.random() * 50], i * 3)
     const starGeo = new THREE.BufferGeometry()
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3))
-    scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 0.25, color: '#8a7fb8', fog: false })))
+    const starMat = new THREE.PointsMaterial({ size: 0.25, color: '#8a7fb8', fog: false })
+    const starBase = new THREE.Color('#8a7fb8')
+    scene.add(new THREE.Points(starGeo, starMat))
 
+    // The big show: fireworks behind the neck, metal horns beside it
+    const fireworks = new Fireworks(glow, calm)
+    scene.add(fireworks.points)
+    const horns = new Horns(glow, NECK_W)
+    scene.add(horns.group)
+    const hornColor = new THREE.Color()
+
+    let baseFov = 52
     const resize = () => {
       const w = el.clientWidth
       const h = el.clientHeight
@@ -218,7 +310,8 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
       composer.setSize(w, h)
       camera.aspect = w / h
       // Keep the whole neck in view on narrow (portrait) screens.
-      camera.fov = w / h < 1 ? 70 : 52
+      baseFov = w / h < 1 ? 70 : 52
+      camera.fov = baseFov
       camera.updateProjectionMatrix()
     }
     const ro = new ResizeObserver(resize)
@@ -229,6 +322,26 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
     let raf = 0
     let last = performance.now()
     let shownTier = -1
+    let heat = 0
+    let kick = 0
+    let lastCombo = 0
+    let hype = 0 // milestone glow, decays
+    let lastBeat = -1
+    let lastRiff = -Infinity
+    let wasOverdrive = false
+    const pop = (text: string) => {
+      if (!callout.current) return
+      callout.current.textContent = text
+      callout.current.classList.remove('show')
+      void callout.current.offsetWidth
+      callout.current.classList.add('show', 'gold')
+    }
+    const flash = () => {
+      if (!flashEl.current) return
+      flashEl.current.classList.remove('show')
+      void flashEl.current.offsetWidth
+      flashEl.current.classList.add('show')
+    }
     const draw = () => {
       raf = requestAnimationFrame(draw)
       const s = state.current
@@ -240,29 +353,126 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
       const now = s.now()
       const zOf = (t: number) => -((t - now) / LOOKAHEAD) * LEN
 
-      for (const e of fx.sync(s.notes, s.grades, anim)) {
+      const events = fx.sync(s.notes, s.grades, anim)
+      const target = heatFor(fx.combo)
+      // Heat climbs smoothly but drops at once when the combo breaks.
+      heat = target < heat ? target : heat + (target - heat) * (1 - Math.exp(-dt * 3))
+      for (const e of events) {
         if (e.kind !== 'hit') continue
         const perfect = e.grade === 'perfect'
-        if (!calm) burst(e.note.string, perfect ? 45 : 22, perfect ? 3.4 : 2.4)
-        hitLight.color.set(STRINGS[e.note.string].color)
-        hitLight.position.x = laneX(e.note.string)
-        hitLight.intensity = perfect ? 14 : 8
+        const lane = e.note.string
+        if (!calm) {
+          const more = 1 + heat * 1.6
+          burst(lane, Math.round((perfect ? 45 : 22) * more), (perfect ? 3.4 : 2.4) * (1 + heat * 0.35))
+          if (fx.tier >= 0) pillar(lane, Math.round(8 + heat * 22), fx.tier >= 2 ? goldC : laneColors[lane])
+          kick = Math.max(kick, (perfect ? 0.45 : 0.25) + heat * 0.55)
+        }
+        if (perfect && heat > 0) shock(laneX(lane), fx.tier >= 2 ? goldC : laneColors[lane], 0.35, 1.3 + heat, 0.35)
+        hitLight.color.set(STRINGS[lane].color)
+        hitLight.position.x = laneX(lane)
+        hitLight.intensity = (perfect ? 14 : 8) * (1 + heat * 0.8)
+      }
+      const crossed = milestoneCrossed(lastCombo, fx.combo)
+      lastCombo = fx.combo
+      if (crossed !== null) {
+        hype = 1
+        shock(0, crossed >= 100 ? white : goldC, 0.5, NECK_W * 1.4, 0.9)
+        shock(0, flameC, 0.3, NECK_W * 0.9, 0.7)
+        if (!calm) for (let i = 0; i < 4; i++) {
+          burst(i, 60, 4.2)
+          pillar(i, 30, goldC)
+        }
+        if (flashEl.current) {
+          flashEl.current.classList.remove('show')
+          void flashEl.current.offsetWidth
+          flashEl.current.classList.add('show')
+        }
+        const name = milestoneName(crossed)
+        if (name && callout.current) {
+          callout.current.textContent = name
+          callout.current.classList.remove('show')
+          void callout.current.offsetWidth
+          callout.current.classList.add('show', 'gold')
+        }
+        fireworks.launch(crossed >= 100 ? 5 : 3, LEN)
+      }
+
+      // Gold riff nailed, or a practice chunk cleared ('milestone'): fireworks volley and a flash
+      for (const e of s.events ?? []) {
+        if (e.time <= lastRiff) continue
+        lastRiff = e.time
+        fireworks.launch(4, LEN)
+        hype = Math.max(hype, 0.7)
+        flash()
+      }
+      // Overdrive kicks in: horns up in the middle of the screen
+      const od = !!s.overdrive?.()
+      if (od && !wasOverdrive) pop('🤘 OVERDRIVE 🤘')
+      wasOverdrive = od
+      // While you're on fire, a firework every 8 bars, on the downbeat
+      let beatIdx = -1
+      for (let i = 0; i < s.beatTimes.length && now >= s.beatTimes[i]; i++) beatIdx = i
+      if (beatIdx !== lastBeat) {
+        if (lastBeat >= 0 && beatIdx > lastBeat && fireworkOnBeat(beatIdx, s.beatsPerBar, fx.combo)) fireworks.launch(fx.combo >= 50 ? 2 : 1, LEN)
+        lastBeat = beatIdx
       }
       fx.step(dt, 0)
       hitLight.intensity *= Math.exp(-dt * 8)
+      kick *= Math.exp(-dt * 9)
+      hype *= Math.exp(-dt * 2.5)
       const tier = fx.tier
       const gold = tier >= 2
+      const legend = fx.combo >= 100
 
       let pulse = 0
       for (let i = 0; i < s.beatTimes.length; i += s.beatsPerBar) {
         const age = now - s.beatTimes[i]
         if (age >= 0 && age < 0.6) pulse = Math.max(pulse, Math.exp(-age * 6))
       }
-      bloom.strength = 0.85 + pulse * 0.35 + (tier >= 0 ? 0.15 : 0)
-      hitMat.emissive.copy(gold ? GOLD : white)
-      hitMat.emissiveIntensity = 0.7 + pulse * 1.3
-      railMat.emissive.set(gold ? '#ffd166' : tier >= 0 ? '#ff7a2f' : '#ffffff')
-      railMat.emissiveIntensity = tier >= 0 ? 0.6 + 0.25 * Math.sin(anim * 9) : 0.05
+      let beat = 0
+      for (let i = 0; i < s.beatTimes.length; i++) {
+        const age = now - s.beatTimes[i]
+        if (age < 0) break
+        if (age < 0.4) beat = Math.max(beat, Math.exp(-age * 9))
+      }
+      bloom.strength = 0.85 + pulse * 0.35 + (tier >= 0 ? 0.15 : 0) + heat * 0.45 + beat * heat * 0.25 + hype * 0.8
+      if (legend) rainbow.setHSL((anim * 0.18) % 1, 0.9, 0.6)
+      hitMat.emissive.copy(legend ? rainbow : gold ? GOLD : white)
+      hitMat.emissiveIntensity = 0.7 + pulse * 1.3 + heat * beat * 1.5
+      railMat.emissive.copy(legend ? rainbow : gold ? goldC : tier >= 0 ? flameC : white)
+      railMat.emissiveIntensity = tier >= 0 ? 0.6 + 0.25 * Math.sin(anim * 9) + beat * (0.8 + heat * 1.4) : 0.05
+      if (od) {
+        // Overdrive: the neck goes electric, gold and blue, crackling on the beat
+        const zap = calm ? 0.5 : 0.5 + 0.5 * Math.sin(anim * 23) * Math.sin(anim * 7.7)
+        hitMat.emissive.copy(goldC).lerp(odBlue, zap)
+        hitMat.emissiveIntensity = 1.6 + beat * 2.5
+        railMat.emissive.copy(odBlue).lerp(goldC, 1 - zap)
+        railMat.emissiveIntensity = 1.2 + beat * 2.2 + (calm ? 0 : 0.4 * Math.sin(anim * 31))
+        bloom.strength += 0.35 + beat * 0.3
+      }
+
+      // Metal horns beside the stage while you're on fire (both at combo 50)
+      goldGemMat.emissiveIntensity = calm ? 0.8 : 0.65 + 0.9 * Math.max(0, Math.sin(anim * 5)) ** 6
+      hornColor.copy(legend ? rainbow : od ? odBlue : gold ? goldC : flameC)
+      horns.step(dt, fx.combo >= 50 ? 2 : fx.combo >= 10 ? 1 : 0, beat, hornColor, anim, calm)
+      fireworks.step(dt)
+
+      // The room warms up, and the stars glow, as the combo climbs
+      bgNow.copy(bgBase).lerp(bgHot, heat * 0.55 + hype * 0.3)
+      fog.color.copy(bgNow)
+      starMat.color.copy(starBase).lerp(legend ? rainbow : goldC, heat * 0.7)
+
+      // Camera: widens a little with heat (feels faster) and kicks on hits
+      if (!calm) {
+        const fov = baseFov + heat * 4 + kick * 2.2 + hype * 3
+        if (Math.abs(camera.fov - fov) > 0.01) {
+          camera.fov = fov
+          camera.updateProjectionMatrix()
+        }
+        const shake = kick * 0.05 + hype * 0.08
+        camera.position.set((Math.random() - 0.5) * shake, 3.3 + (Math.random() - 0.5) * shake, 5.4)
+        camera.lookAt(0, 0, -9)
+      }
 
       // Wood scrolls with the music
       wood.offset.y = ((now / LOOKAHEAD) * LEN) / ((LEN + 8) / 3)
@@ -311,6 +521,10 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
         mat.emissive.set(gold ? '#ffd166' : STRINGS[i].color)
         mat.emissiveIntensity = 0.5 + soon[i] * 2 + fx.flash[i] * 3
         ring.scale.setScalar(1 + soon[i] * 0.15 + fx.flash[i] * 0.3)
+        const h = halos[i]
+        h.mat.opacity = Math.min(1, heat * (0.25 + beat * 0.35) + fx.flash[i] * 0.6 + soon[i] * heat * 0.3)
+        h.mat.color.copy(legend ? rainbow : gold ? goldC : laneColors[i])
+        h.sp.scale.setScalar(1.4 + heat * 0.8 + fx.flash[i] * 0.9)
       })
 
       // Gems and tails
@@ -355,8 +569,14 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
         // Far badges grow a little so they stay readable before the note arrives.
         label.scale.setScalar(0.62 * (1 + Math.max(0, -z / LEN) * 0.9))
         label.position.set(laneX(n.string), 0.72, z)
-        ;(gem.children[0] as THREE.Mesh).material = grade === 'miss' ? missMat : gemMats[n.string]
+        const isGold = grade !== 'miss' && !!s.gold?.has(n.idx)
+        ;(gem.children[0] as THREE.Mesh).material = grade === 'miss' ? missMat : isGold ? goldGemMat : gemMats[n.string]
         gem.position.set(laneX(n.string), 0.3, z)
+        if (isGold && !calm && z > -LEN * 0.8) {
+          // A gold trail behind it, and the odd white glint
+          spawn(laneX(n.string) + (Math.random() - 0.5) * 0.6, 0.3 + Math.random() * 0.2, z - 0.3, 0, 0.3, 0, goldC, 0.35, 0)
+          if (Math.random() < 0.12) spawn(laneX(n.string) + (Math.random() - 0.5) * 0.8, 0.5, z, 0, 0.6, 0, white, 0.25, 0)
+        }
         seenGems.add(n.idx)
       }
       for (const [idx, gem] of gems) if (!seenGems.has(idx)) {
@@ -373,21 +593,68 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
 
       // Flames rising off the rails (combo 10+)
       if (tier >= 0 && !calm) {
-        const flame = new THREE.Color(gold ? '#ffd166' : '#ff7a2f')
-        for (let k = 0; k < 6; k++) {
+        const flame = legend ? rainbow : gold ? goldC : flameC
+        const n = Math.round(6 + heat * 10)
+        for (let k = 0; k < n; k++) {
           const side = Math.random() < 0.5 ? -1 : 1
           spawn((side * NECK_W) / 2, 0.1, -Math.random() * LEN * 0.8, side * 0.2, 1.2 + Math.random() * 1.5, 0, flame, 0.5 + Math.random() * 0.4, 0.8)
         }
+      }
+
+      // Embers rising off the strike line
+      if (tier >= 0 && !calm) {
+        const n = Math.round(2 + heat * 7)
+        for (let k = 0; k < n; k++)
+          spawn((Math.random() - 0.5) * NECK_W, 0.1, Math.random() * 0.6 - 0.2, (Math.random() - 0.5) * 0.6, 0.8 + Math.random() * 2.2, (Math.random() - 0.5) * 0.4,
+            Math.random() < 0.5 ? emberC : gold ? goldC : flameC, 0.6 + Math.random() * 0.8, 0.5)
+      }
+
+      // Speed lines
+      speedLines.visible = heat > 0.01 && !calm
+      if (speedLines.visible) {
+        const travel = (LEN / LOOKAHEAD) * dt
+        const len = 1.5 + heat * 4
+        const c = legend ? rainbow : gold ? goldC : flameC
+        for (let k = 0; k < SPEED_LINES; k++) {
+          slZ[k] += travel * slV[k] * (1 + heat)
+          if (slZ[k] > 6) placeLine(k, -LEN - Math.random() * 10)
+          const o = k * 6
+          slPos[o] = slPos[o + 3] = slX[k]
+          slPos[o + 1] = slPos[o + 4] = slY[k]
+          slPos[o + 2] = slZ[k]
+          slPos[o + 5] = slZ[k] - len * slV[k]
+          const a = heat * 0.9 * Math.min(1, (slZ[k] + LEN + 10) / 10)
+          slCol[o] = c.r * a
+          slCol[o + 1] = c.g * a
+          slCol[o + 2] = c.b * a
+          slCol[o + 3] = slCol[o + 4] = slCol[o + 5] = 0
+        }
+        slGeo.attributes.position.needsUpdate = true
+        slGeo.attributes.color.needsUpdate = true
+      }
+
+      // Shockwaves
+      for (const k of shocks) {
+        if (!k.mesh.visible) continue
+        k.age += dt
+        const p = k.age / k.life
+        if (p >= 1) {
+          k.mesh.visible = false
+          continue
+        }
+        const e = 1 - (1 - p) ** 3
+        k.mesh.scale.setScalar(k.from + (k.to - k.from) * e)
+        k.mat.opacity = (1 - p) * 0.9
       }
 
       // Stage lights (combo 25+)
       beams.forEach(({ beam, mat }, i) => {
         beam.visible = tier >= 1
         if (!beam.visible) return
-        mat.color.set(gold ? '#ffd166' : STRINGS[i].color)
+        mat.color.copy(legend ? rainbow : gold ? goldC : laneColors[i])
         beam.rotation.z = calm ? 0 : Math.sin(anim * 0.7 + i * 1.7) * 0.4
         beam.rotation.x = 0.5
-        mat.opacity = 0.07 + pulse * 0.06
+        mat.opacity = 0.07 + pulse * 0.06 + beat * heat * 0.05 + hype * 0.08
       })
 
       // Particles
@@ -439,7 +706,10 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
         const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : []
         mats.forEach((x) => x.dispose())
       })
-      ;[gemGeo, tailGeo, ...gemMats, ...tailMats, missMat].forEach((x) => x.dispose())
+      ;[gemGeo, tailGeo, ...gemMats, ...tailMats, missMat, goldGemMat, shockGeo, glow].forEach((x) => x.dispose())
+      fireworks.dispose()
+      horns.dispose()
+      halos.forEach((h) => h.mat.dispose())
       labels.forEach((m) => {
         m.map?.dispose()
         m.dispose()
@@ -454,6 +724,7 @@ export default function Highway3D({ state, onFail }: { state: React.RefObject<Hi
   return (
     <div ref={host} className="highway3d">
       <div ref={broke} className="hw3d-broke" />
+      <div ref={flashEl} className="hw3d-flash" />
       <div ref={callout} className="hw3d-callout" />
     </div>
   )
@@ -464,6 +735,23 @@ function makeGem(gemGeo: THREE.BufferGeometry): THREE.Group {
   g.add(new THREE.Mesh(gemGeo))
   g.userData.label = new THREE.Sprite()
   return g
+}
+
+/** A soft round glow, for particles and halos (square points look cheap). */
+function glowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d')!
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  r.addColorStop(0, 'rgba(255,255,255,1)')
+  r.addColorStop(0.25, 'rgba(255,255,255,0.75)')
+  r.addColorStop(0.6, 'rgba(255,255,255,0.18)')
+  r.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = r
+  g.fillRect(0, 0, 64, 64)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
 }
 
 /** Dark rosewood with streaky grain, drawn once on a canvas. */

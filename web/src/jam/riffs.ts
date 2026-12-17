@@ -93,6 +93,9 @@ export function loopChart<C extends Chart>(chart: C, times: number): C {
   return { ...chart, notes, lengthBeats: chart.lengthBeats * times }
 }
 
+let riffSeq = 0
+
 export function newRiffId(now = Date.now()): string {
-  return `riff-${now.toString(36)}-${Math.floor(Math.random() * 1e4).toString(36)}`
+  // The counter keeps two ids made in the same millisecond apart; the random part keeps tabs apart.
+  return `riff-${now.toString(36)}-${(riffSeq++).toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`
 }
