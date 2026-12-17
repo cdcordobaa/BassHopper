@@ -11,10 +11,10 @@ from typing import Annotated
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
-from . import importer, inbox, jobs, library, solos, stems
+from . import importer, inbox, jobs, library, review, solos, stems
 from .audio import AUDIO_EXT, MEDIA_TYPES, duration_sec
 from .stems import SeparationCancelled, demucs_available, separate
 from .tabs import TabError, UnsupportedTabError, build_chart, list_tracks, load_score, pick_track
@@ -147,6 +147,19 @@ def song_audio(song_id: str, stem: str) -> FileResponse:
     if path is None:
         raise HTTPException(404, f'Stem "{stem}" not available for this song')
     return FileResponse(path, media_type=MEDIA_TYPES.get(path.suffix.lower(), 'application/octet-stream'))
+
+
+@app.get('/api/songs/{song_id}/review', response_class=HTMLResponse)
+def song_review(song_id: str, chart: str = 'chart.json') -> str:
+    """The bass stem as a spectrogram with a tab drawn on top (see review.py). `chart` picks the tab file."""
+    song = _song_or_404(song_id)
+    d = library.songs_dir() / song_id
+    charts = sorted(p.name for p in d.glob('chart*.json'))
+    if chart not in charts:
+        raise HTTPException(404, f'No tab "{chart}" for this song')
+    if not song['files'].get('bass'):
+        raise HTTPException(409, 'This song has no separated bass track to review against')
+    return review.page(song, d, chart, charts, f'/api/songs/{song_id}/audio/bass')
 
 
 @app.post('/api/songs/{song_id}/tab')

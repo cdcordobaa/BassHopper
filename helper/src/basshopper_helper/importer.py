@@ -1,6 +1,7 @@
 """Creating songs in the library. Shared by the upload API and the drop folder."""
 
 import json
+import logging
 import shutil
 import time
 from pathlib import Path
@@ -9,10 +10,12 @@ from typing import BinaryIO
 import numpy as np
 import soundfile as sf
 
-from . import autosync, jobs, library, transcribe
+from . import autosync, bassline, jobs, library, transcribe
 from .audio import duration_sec
 from .stems import SeparationCancelled, demucs_available, separate
 from .tabs import build_chart, load_score, pick_track
+
+log = logging.getLogger('basshopper.importer')
 
 # Real multitracks are raw, unmixed: summing them can clip, so the mix is scaled to this peak.
 _PEAK = 0.89
@@ -104,9 +107,17 @@ def start_auto_tab(song_id: str, bpm_hint: float | None = None) -> jobs.Job:
 
     def work(job: jobs.Job) -> str:
         job.update('Listening to the bass line', 0.05)
-        chart, offset = transcribe.transcribe(
-            d / bass, d / drums if drums else None, bpm_hint=hint, progress=lambda p: job.update(progress=0.05 + 0.9 * p),
-        )
+        step = lambda p: job.update(progress=0.05 + 0.9 * p)  # noqa: E731
+        chart = None
+        if bassline.available():
+            # Beat tracking, a note model and riff voting (see bassline.py); the first method is the fallback.
+            try:
+                chart, offset = bassline.transcribe(d / bass, d / song['files']['full'], d / drums if drums else None, progress=step)
+            except Exception as e:  # noqa: BLE001 - any failure here just means "use the first method"
+                log.warning('Auto-tab v2 failed on %s, using the first method: %s', song_id, e)
+                job.warning = f'The new auto-tab could not handle this song ({e}); used the simpler one'
+        if chart is None:
+            chart, offset = transcribe.transcribe(d / bass, d / drums if drums else None, bpm_hint=hint, progress=step)
         chart['id'], chart['title'] = song_id, song['title']
         job.update('Saving', 0.97)
         library.write_json(d / 'chart.json', chart)
